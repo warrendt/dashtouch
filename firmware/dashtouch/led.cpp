@@ -1,5 +1,12 @@
 #include "led.h"
 #include "settings.h"
+#include "config.h"
+
+// QT Py variants already define PIN_NEOPIXEL (and NEOPIXEL_POWER). On the
+// generic ESP32-S3-N16R8 the core does not, so we use DT_NEOPIXEL_PIN.
+#ifndef PIN_NEOPIXEL
+#define PIN_NEOPIXEL DT_NEOPIXEL_PIN
+#endif
 
 // Aura constants: modes 1=breathe 2=flash 3=on 4=off; colors 1=red 2=blue
 // 3=purple 4=green 5=yellow 6=cyan 7=white. Full palette verified on this

@@ -58,9 +58,14 @@ The build really only requires a few simple parts. These are the exact devices
 that I used to build mine, but there are _lots_ of similar variants and you
 could probably get them to work with a little bit of effort, too.
 
+**This fork** defaults to a generic ESP32-S3-N16R8 board (see
+[ESP32-S3-N16R8](#esp32-s3-n16r8-this-forks-default-board) below). The original
+Adafruit QT Py ESP32-S3 remains fully supported via `--board qtpy`.
+
 | Part               | Product                                   | Cost         | Where                                                 |
 | ------------------ | ----------------------------------------- | ------------ | ----------------------------------------------------- |
-| Microcontroller    | Adafruit QT Py ESP32-S3                   | ~$12.50      | [adafruit.com](https://www.adafruit.com/product/5426) |
+| Microcontroller    | Generic ESP32-S3-WROOM-1-N16R8 (default)  | ~$8–12       | [robotics.org.za](https://www.robotics.org.za/ESP32-S3-N16R8) |
+| _or_               | Adafruit QT Py ESP32-S3                   | ~$12.50      | [adafruit.com](https://www.adafruit.com/product/5426) |
 | Fingerprint sensor | Simlug R503 clone                         | ~$10–20      | [Amazon](https://amzn.to/4wnVuO9)                     |
 | USB-C cable        | Must be a _data_ cable, not just charging | you have one | [Amazon](https://amzn.to/4zjg9p9)                     |
 
@@ -111,6 +116,86 @@ It's easy to get excited and leave it off, because the sensor will power up and
 light up without it, but nothing will work right if you don't, so save yourself
 some trouble and be sure to get all 6 wires going.
 
+## ESP32-S3-N16R8 (this fork's default board)
+
+This fork is set up for a generic ESP32-S3 DevKit-style board built around the
+**ESP32-S3-WROOM-1-N16R8** module (16 MB flash, 8 MB OPI PSRAM, two USB-C
+ports). One example is
+[this N16R8 board](https://www.robotics.org.za/ESP32-S3-N16R8). Firmware and
+helper defaults assume that board; they have **not** been run on hardware yet.
+
+The R503 still talks 3.3 V UART. Use the board's **3.3 V** pin, never 5 V.
+
+### Which USB-C port to use
+
+The board has two USB-C ports. They are not interchangeable.
+
+| Port | Chip | What it's for |
+| ---- | ---- | ------------- |
+| **UART / COM** | CH340 USB-to-serial bridge (some listings say CP2102 — same role) | Power, first-time flashing, serial debug over UART0. Enumerates as a USB-serial adapter even with blank flash (`/dev/cu.wchusbserial*` or `/dev/ttyUSB*` on Linux; vendor ID `1A86` for CH340). **Cannot** appear as a keyboard. |
+| **USB** (native OTG) | ESP32-S3 USB D−/D+ on GPIO 19/20 | **Daily use.** After this firmware is on the chip, this port is a USB keyboard (HID) _and_ a CDC serial port for the helper. |
+
+**Plug the cable your Mac uses for typing into the native USB port, not the CH340 port.** If macOS never shows Keyboard Setup Assistant and the helper never sees a `cu.usbmodem*` device, you're on the UART port.
+
+How to tell them apart without silkscreen: the UART port sits next to the USB-serial chip (a small SOIC near one USB-C). The native USB port does not. With nothing programmed, only the UART port enumerates.
+
+Do not power both ports from two hosts at once — both can feed 5 V onto the same rail.
+
+### Wiring the R503
+
+Same six coloured leads as upstream. GPIO numbers are the header labels on the N16R8 (`IO5`, `IO16`, …), not QT Py pad names.
+
+| R503 wire | Meaning | ESP32-S3-N16R8 |
+| --------- | ------- | -------------- |
+| Red       | power (3.3 V) | `3V3` |
+| Black     | ground | `GND` |
+| Yellow    | sensor TXD (sensor talks) | **GPIO 16** (firmware RX) |
+| Brown     | sensor RXD (sensor listens) | **GPIO 5** (firmware TX) |
+| Blue      | touch / WAKEUP | **GPIO 8** (wired but unused by default; firmware polls the sensor instead) |
+| **White** | **touch power (3.3VT)** | **`3V3` (same rail as red)** |
+
+The sensor's own ring LED is driven over UART (`AuraLedConfig`); there is no extra LED wire to the MCU. The board's WS2812 is a separate status LED on **GPIO 48** (some board revisions use **GPIO 38** — change `DT_NEOPIXEL_PIN` in `firmware/dashtouch/config.h` if it never lights).
+
+Pins to leave alone on this module: GPIO 19/20 (USB), GPIO 35–37 (OPI PSRAM; GPIO 33–34 are often tied to the same octal interface — don't use those either). GPIO 5 and 16 do not conflict with those.
+
+| Function | GPIO |
+| -------- | ---- |
+| R503 UART TX (MCU → sensor RXD / brown) | 5 |
+| R503 UART RX (sensor TXD / yellow → MCU) | 16 |
+| R503 WAKEUP (blue, unused unless `DT_USE_WAKEUP_PIN`) | 8 |
+| On-board WS2812 | 48 (some revisions: 38) |
+| Native USB D− / D+ | 19 / 20 |
+| BOOT button | 0 |
+
+### Flashing
+
+The helper compiles for this board by default (`--board n16r8`). Adafruit QT Py:
+
+```sh
+./setup --board qtpy
+# or:  DASHTOUCH_BOARD=qtpy ./setup
+```
+
+A first flash usually needs **download mode** on the UART (CH340) port, because native USB CDC does not exist until firmware is on the chip:
+
+1. Plug a data-capable USB-C cable into the **UART / COM** port.
+2. Hold **BOOT** (IO0), tap **RST**, then release **BOOT**. The chip is now in the ROM bootloader.
+3. Flash with `./setup`, `dashtouch setup`, or the `arduino-cli` commands below. On Linux the UART port is typically `/dev/ttyUSB0`; on macOS look for `cu.wchusbserial*` / `cu.usbserial*`.
+4. Unplug, then plug the **native USB** port into the Mac. That's the HID keyboard + helper serial connection.
+
+If `arduino-cli upload` says the port disappeared, enter download mode again and retry. After the first successful image with `CDCOnBoot=cdc`, you can often reflash over the native USB port (`cu.usbmodem*`) without BOOT/RST.
+
+Manual compile (after `dashtouch pairing` has left `firmware/dashtouch/secrets.h` in place):
+
+```sh
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB firmware/dashtouch
+arduino-cli upload  --fqbn esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB -p <port> firmware/dashtouch
+```
+
+`USBMode=default` is USB-OTG / TinyUSB — that's what makes the keyboard work. Hardware CDC/JTAG (`USBMode=hwcdc`) cannot do HID.
+
+This firmware has been **compiled** for that FQBN against Arduino-ESP32 **3.3.13**; it has **not** been tested on the N16R8 hardware yet. Arduino-ESP32 4.0.0 does not compile this sketch (`mbedtls/gcm.h` is no longer a public header). `./setup` pins the core at 3.3.13.
+
 ## Set it up
 
 You'll need the code from this github repo to set everything up. There's a
@@ -124,7 +209,8 @@ cd dashtouch
 
 The script walks you through everything: it makes a pairing key, stores your
 password in the macOS Keychain (this is the same secure way all your other apps
-do it), and flashes the firmware onto the QT Py board.
+do it), and flashes the firmware onto the board. This fork flashes a generic
+ESP32-S3-N16R8 by default; pass `--board qtpy` for an Adafruit QT Py ESP32-S3.
 
 Once all of that is configured, you can use the dashtouch command-line tool to
 do all of your key tasks:
@@ -138,6 +224,7 @@ do all of your key tasks:
 .venv/bin/dashtouch password  # change the password it types (no reflash)
 .venv/bin/dashtouch pairing   # rotate the pairing key (needs a reflash)
 .venv/bin/dashtouch install-agent   # configure the helper to run in the background automatically
+.venv/bin/dashtouch setup --board qtpy   # flash an Adafruit QT Py instead of the N16R8 default
 ```
 
 Both `run` and `install-agent` take an optional `--port` (see
@@ -148,7 +235,7 @@ below), and so do `./setup` and `dashtouch pairing`.
 
 The first time you plug the board in after it's wired up and flashed, macOS will
 pop open the Keyboard Setup Assistant. This is a good sign! It means your Mac has
-noticed the QT Py showing up as a USB keyboard, which is exactly what it's
+noticed the board showing up as a USB keyboard, which is exactly what it's
 supposed to be doing.
 
 Just click **Quit** to dismiss it. The assistant is trying to work out what
@@ -211,8 +298,9 @@ when the flash doesn't happen. Then flash by hand:
 
 ```sh
 arduino-cli board list   # find your board's port, e.g. /dev/cu.usbmodem1402
-arduino-cli compile --fqbn esp32:esp32:adafruit_qtpy_esp32s3_nopsram:CDCOnBoot=cdc,USBMode=default firmware/dashtouch
-arduino-cli upload --fqbn esp32:esp32:adafruit_qtpy_esp32s3_nopsram:CDCOnBoot=cdc,USBMode=default -p <your board's port> firmware/dashtouch
+# Default (generic ESP32-S3-N16R8). QT Py: --board qtpy, or the FQBN in BOARD_PRESETS.
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB firmware/dashtouch
+arduino-cli upload --fqbn esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB -p <your board's port> firmware/dashtouch
 ```
 
 Check the port carefully if anything else is plugged in over USB — upload

@@ -27,14 +27,16 @@ if ! command -v arduino-cli >/dev/null; then
 fi
 
 if ! arduino-cli core list 2>/dev/null | grep -q "esp32:esp32"; then
-  say "Teaching arduino-cli about the QT Py (one-time, ~2 minutes)."
+  say "Teaching arduino-cli about the ESP32-S3 (one-time, ~2 minutes)."
   # Only create a fresh config if one doesn't already exist — a builder who
   # uses arduino-cli for other boards shouldn't lose their config here.
   arduino-cli config init >/dev/null 2>&1 || true
   arduino-cli config set board_manager.additional_urls \
     https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
   arduino-cli core update-index
-  arduino-cli core install esp32:esp32
+  # 3.3.x: Arduino-ESP32 4.0.0 moved mbedtls GCM behind a private header, so
+  # firmware/dashtouch/link.cpp (#include "mbedtls/gcm.h") will not compile.
+  arduino-cli core install esp32:esp32@3.3.13
 fi
 
-exec .venv/bin/dashtouch setup
+exec .venv/bin/dashtouch setup "$@"

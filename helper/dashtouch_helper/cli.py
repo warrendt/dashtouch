@@ -25,12 +25,67 @@ from . import keychain, serial_link, webui
 
 REPO = pathlib.Path(__file__).parents[2]
 SECRETS_PATH = REPO / "firmware" / "dashtouch" / "secrets.h"
-FQBN = "esp32:esp32:adafruit_qtpy_esp32s3_nopsram:CDCOnBoot=cdc,USBMode=default"
+# Board presets. n16r8 is this fork's default (generic ESP32-S3-WROOM-1-N16R8).
+# qtpy keeps the upstream Adafruit QT Py ESP32-S3 FQBN.
+# USBMode=default is USB-OTG/TinyUSB — required for keyboard HID. Hardware
+# CDC/JTAG (USBMode=hwcdc) cannot do HID.
+BOARD_PRESETS = {
+    "n16r8": (
+        "esp32:esp32:esp32s3:"
+        "USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,"
+        "PartitionScheme=app3M_fat9M_16MB"
+    ),
+    "qtpy": (
+        "esp32:esp32:adafruit_qtpy_esp32s3_nopsram:"
+        "CDCOnBoot=cdc,USBMode=default"
+    ),
+}
+DEFAULT_BOARD = "n16r8"
+BOARD_ENV = "DASHTOUCH_BOARD"
+FQBN_ENV = "DASHTOUCH_FQBN"
+# Default FQBN (n16r8). Prefer resolve_fqbn() so --board/--fqbn/env apply.
+FQBN = BOARD_PRESETS[DEFAULT_BOARD]
 PLIST_PATH = pathlib.Path.home() / "Library" / "LaunchAgents" / "com.dashtouch.helper.plist"
 # Not shared, world-readable /tmp — launchd's stdout/stderr log for the
 # helper (which includes the web UI's origin) lives under the user's own
 # Library, same as the plist itself.
 LOG_DIR = pathlib.Path.home() / "Library" / "Logs" / "dashtouch"
+
+
+def resolve_fqbn(board: str | None = None, fqbn: str | None = None) -> str:
+    """Pick an Arduino FQBN from --fqbn, --board, env, or the N16R8 default.
+
+    Precedence: ``fqbn`` argument, ``board`` argument, ``DASHTOUCH_FQBN``,
+    ``DASHTOUCH_BOARD``, then ``n16r8``. ``board`` may be a preset name
+    (``n16r8``, ``qtpy``) or a raw FQBN (contains a colon).
+    """
+    if fqbn:
+        return fqbn
+    if board:
+        if board in BOARD_PRESETS:
+            return BOARD_PRESETS[board]
+        if ":" in board:
+            return board
+        known = ", ".join(sorted(BOARD_PRESETS))
+        raise ValueError(
+            f"Unknown board {board!r}. Use one of: {known}, "
+            f"or pass a full FQBN with --fqbn / {FQBN_ENV}."
+        )
+    env_fqbn = os.environ.get(FQBN_ENV)
+    if env_fqbn:
+        return env_fqbn
+    env_board = os.environ.get(BOARD_ENV)
+    if env_board:
+        return resolve_fqbn(board=env_board)
+    return BOARD_PRESETS[DEFAULT_BOARD]
+
+
+def _fqbn_from_args(args) -> str:
+    """Resolve the FQBN from argparse args. Raises ValueError on a bad --board."""
+    return resolve_fqbn(
+        board=getattr(args, "board", None),
+        fqbn=getattr(args, "fqbn", None),
+    )
 
 
 def _can_run_x86() -> bool:
@@ -203,7 +258,8 @@ def choose_port(prompt_prefix: str = "", port_arg: str | None = None):
     return "declined"
 
 
-def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
+def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None,
+                   fqbn: str | None = None) -> str:
     """Pick the board and, if chosen, compile+upload the current
     firmware/dashtouch/ sources to it. Shared by `setup` and `pairing` so
     there's exactly one flash code path.
@@ -211,7 +267,11 @@ def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
     Returns one of "flashed", "declined", "not_found", "failed".
     `prompt_prefix` is prepended to the first prompt (e.g. step numbering)
     so each caller keeps its own voice. `port_arg` skips the question.
+    `fqbn` selects the Arduino target; when omitted, ``resolve_fqbn()``
+    uses --board/--fqbn/env/the N16R8 default.
     """
+    if fqbn is None:
+        fqbn = resolve_fqbn()
     if not shutil.which("arduino-cli"):
         return "not_found"
     chosen = choose_port(prompt_prefix, port_arg)
@@ -249,9 +309,9 @@ def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
                 break
 
         with ctags_workaround() as extra:
-            subprocess.run(["arduino-cli", "compile", "--fqbn", FQBN, *extra,
+            subprocess.run(["arduino-cli", "compile", "--fqbn", fqbn, *extra,
                             str(REPO / "firmware" / "dashtouch")], check=True)
-        subprocess.run(["arduino-cli", "upload", "--fqbn", FQBN, "-p", port,
+        subprocess.run(["arduino-cli", "upload", "--fqbn", fqbn, "-p", port,
                         str(REPO / "firmware" / "dashtouch")], check=True)
         # Erase the plaintext secrets file on the Mac now that flashing
         # completed successfully so a pairing key isn't sitting on disk.
@@ -275,6 +335,12 @@ def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
 
 
 def cmd_setup(args) -> int:
+    try:
+        fqbn = _fqbn_from_args(args)
+    except ValueError as e:
+        print(e)
+        return 1
+
     print("Let's get Dashboard Touch talking to your Mac.\n")
 
     serial_no = args.serial or daemon_mod.DEFAULT_SERIAL
@@ -293,7 +359,7 @@ def cmd_setup(args) -> int:
     print("3. Writing the key into the firmware's secrets file.")
     write_secrets(key, SECRETS_PATH)
 
-    result = find_and_flash("4. ", getattr(args, "port", None))
+    result = find_and_flash("4. ", getattr(args, "port", None), fqbn=fqbn)
     if result == "flashed":
         print("   Flashed. Watch for the steady purple ring.")
     elif result == "failed":
@@ -355,6 +421,12 @@ def _print_secrets_cleanup_note() -> None:
 
 
 def cmd_pairing(args) -> int:
+    try:
+        fqbn = _fqbn_from_args(args)
+    except ValueError as e:
+        print(e)
+        return 1
+
     serial_no = args.serial or daemon_mod.DEFAULT_SERIAL
 
     print("Let's rotate your pairing key — the shared secret the gadget and")
@@ -376,7 +448,7 @@ def cmd_pairing(args) -> int:
     write_secrets(key, SECRETS_PATH)
     print("Done.\n")
 
-    result = find_and_flash("", getattr(args, "port", None))
+    result = find_and_flash("", getattr(args, "port", None), fqbn=fqbn)
     if result == "flashed":
         print("\nFlashed. Watch for the steady purple ring.")
         return 0
@@ -384,15 +456,15 @@ def cmd_pairing(args) -> int:
         print("\nThat didn't work — the full error is above. The new key is")
         print("saved on the Mac side, but the gadget still has the old one,")
         print("so it won't work until you flash. Fix the error above and run:")
-        print(f"  arduino-cli compile --fqbn {FQBN} firmware/dashtouch")
-        print("  arduino-cli upload --fqbn " + FQBN + " -p <port> firmware/dashtouch")
+        print(f"  arduino-cli compile --fqbn {fqbn} firmware/dashtouch")
+        print("  arduino-cli upload --fqbn " + fqbn + " -p <port> firmware/dashtouch")
         _print_secrets_cleanup_note()
         return 1
     else:
         print("\nThe gadget still has the OLD key and won't work until it's")
         print("reflashed. When you're ready, plug it in and run:")
-        print(f"  arduino-cli compile --fqbn {FQBN} firmware/dashtouch")
-        print("  arduino-cli upload --fqbn " + FQBN + " -p <port> firmware/dashtouch")
+        print(f"  arduino-cli compile --fqbn {fqbn} firmware/dashtouch")
+        print("  arduino-cli upload --fqbn " + fqbn + " -p <port> firmware/dashtouch")
         _print_secrets_cleanup_note()
         return 0
 
@@ -656,6 +728,13 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd")
     p_setup = sub.add_parser("setup", help="first-time setup, start to finish")
     p_setup.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
+    p_setup.add_argument("--board",
+                         help="flash target preset: n16r8 (default, generic ESP32-S3-N16R8) "
+                              "or qtpy (Adafruit QT Py ESP32-S3). A raw FQBN is also accepted. "
+                              f"Overrides ${BOARD_ENV}.")
+    p_setup.add_argument("--fqbn",
+                         help="Arduino fully-qualified board name. Overrides --board and "
+                              f"${FQBN_ENV}.")
     p_run = sub.add_parser("run", help="run the helper (launchd uses this)")
     p_run.add_argument("--port", help="only talk to this serial port, e.g. /dev/cu.usbmodem1101 "
                                       "(use when other USB serial devices are plugged in)")
@@ -668,6 +747,13 @@ def main() -> None:
     p_password.add_argument("--password", help=argparse.SUPPRESS)
     p_pairing = sub.add_parser("pairing", help="rotate the pairing key (needs a reflash)")
     p_pairing.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
+    p_pairing.add_argument("--board",
+                           help="flash target preset: n16r8 (default, generic ESP32-S3-N16R8) "
+                                "or qtpy (Adafruit QT Py ESP32-S3). A raw FQBN is also accepted. "
+                                f"Overrides ${BOARD_ENV}.")
+    p_pairing.add_argument("--fqbn",
+                           help="Arduino fully-qualified board name. Overrides --board and "
+                                f"${FQBN_ENV}.")
     p_pins = sub.add_parser("pins", help="check or change the sensor's TX/RX pin orientation")
     p_pins.add_argument("--swap", action="store_true",
                         help="swap the sensor UART pins (for boards that can't transmit on the default one)")

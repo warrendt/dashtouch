@@ -24,6 +24,9 @@ WAKEUP line sat permanently at the active level, so the INT path scanned
 nonstop and every scan returned `GENIMG_FAIL 2`.
 
 ```bash
+# Production firmware defaults to the generic N16R8 FQBN; these sketches still
+# target the QT Py unless you override. N16R8:
+#   FQBN="esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB"
 FQBN="esp32:esp32:adafruit_qtpy_esp32s3_nopsram:CDCOnBoot=cdc,USBMode=default"
 arduino-cli compile --fqbn "$FQBN" firmware/diagnostics/fp_sweep
 arduino-cli upload  --fqbn "$FQBN" -p /dev/cu.usbmodemXXX firmware/diagnostics/fp_sweep

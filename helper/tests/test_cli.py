@@ -105,7 +105,7 @@ def test_pairing_writes_keychain_and_secrets_file(tmp_path, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda *_: "y")
     set_pairing = mock.Mock()
     monkeypatch.setattr(cli.keychain, "set_pairing_key", set_pairing)
-    monkeypatch.setattr(cli, "find_and_flash", lambda *_: "not_found")
+    monkeypatch.setattr(cli, "find_and_flash", lambda *a, **k: "not_found")
 
     args = argparse.Namespace(serial=None)
     assert cli.cmd_pairing(args) == 0
@@ -604,4 +604,102 @@ def test_run_passes_the_pinned_port_to_the_daemon(monkeypatch):
     monkeypatch.setattr(cli.daemon_mod, "main", lambda serial, port=None: seen.append(port))
     cli.cmd_run(argparse.Namespace(serial=None, port="/dev/cu.usbmodem1101"))
     assert seen == ["/dev/cu.usbmodem1101"]
+
+
+# -- Board / FQBN selection -----------------------------------------------
+
+def test_resolve_fqbn_defaults_to_n16r8(monkeypatch):
+    monkeypatch.delenv("DASHTOUCH_BOARD", raising=False)
+    monkeypatch.delenv("DASHTOUCH_FQBN", raising=False)
+    assert cli.resolve_fqbn() == cli.BOARD_PRESETS["n16r8"]
+    assert "esp32:esp32:esp32s3" in cli.resolve_fqbn()
+    assert "USBMode=default" in cli.resolve_fqbn()
+    assert "CDCOnBoot=cdc" in cli.resolve_fqbn()
+    assert "FlashSize=16M" in cli.resolve_fqbn()
+    assert "PSRAM=opi" in cli.resolve_fqbn()
+
+
+def test_resolve_fqbn_qtpy_preset(monkeypatch):
+    monkeypatch.delenv("DASHTOUCH_BOARD", raising=False)
+    monkeypatch.delenv("DASHTOUCH_FQBN", raising=False)
+    assert cli.resolve_fqbn(board="qtpy") == cli.BOARD_PRESETS["qtpy"]
+    assert "adafruit_qtpy_esp32s3_nopsram" in cli.resolve_fqbn(board="qtpy")
+
+
+def test_resolve_fqbn_board_env(monkeypatch):
+    monkeypatch.setenv("DASHTOUCH_BOARD", "qtpy")
+    monkeypatch.delenv("DASHTOUCH_FQBN", raising=False)
+    assert cli.resolve_fqbn() == cli.BOARD_PRESETS["qtpy"]
+
+
+def test_resolve_fqbn_fqbn_env_beats_board_env(monkeypatch):
+    monkeypatch.setenv("DASHTOUCH_BOARD", "qtpy")
+    monkeypatch.setenv("DASHTOUCH_FQBN", "esp32:esp32:custom")
+    assert cli.resolve_fqbn() == "esp32:esp32:custom"
+
+
+def test_resolve_fqbn_cli_board_beats_env(monkeypatch):
+    monkeypatch.setenv("DASHTOUCH_BOARD", "qtpy")
+    monkeypatch.setenv("DASHTOUCH_FQBN", "esp32:esp32:fromenv")
+    assert cli.resolve_fqbn(board="n16r8") == cli.BOARD_PRESETS["n16r8"]
+
+
+def test_resolve_fqbn_cli_fqbn_wins(monkeypatch):
+    monkeypatch.setenv("DASHTOUCH_FQBN", "esp32:esp32:fromenv")
+    assert cli.resolve_fqbn(board="qtpy", fqbn="esp32:esp32:explicit") == \
+        "esp32:esp32:explicit"
+
+
+def test_resolve_fqbn_raw_fqbn_as_board():
+    assert cli.resolve_fqbn(board="esp32:esp32:other:USBMode=default") == \
+        "esp32:esp32:other:USBMode=default"
+
+
+def test_resolve_fqbn_unknown_preset():
+    try:
+        cli.resolve_fqbn(board="uno")
+    except ValueError as e:
+        assert "uno" in str(e)
+        assert "n16r8" in str(e) and "qtpy" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_find_and_flash_uses_default_n16r8_fqbn(monkeypatch):
+    monkeypatch.delenv("DASHTOUCH_BOARD", raising=False)
+    monkeypatch.delenv("DASHTOUCH_FQBN", raising=False)
+    _flashable(monkeypatch)
+    captured = _flash_stubs(monkeypatch)
+    assert cli.find_and_flash() == "flashed"
+    compile_cmd = [c for c in captured if "compile" in c][0]
+    assert cli.BOARD_PRESETS["n16r8"] in compile_cmd
+
+
+def test_find_and_flash_uses_passed_fqbn(monkeypatch):
+    _flashable(monkeypatch)
+    captured = _flash_stubs(monkeypatch)
+    custom = "esp32:esp32:esp32s3:USBMode=default"
+    assert cli.find_and_flash(fqbn=custom) == "flashed"
+    compile_cmd = [c for c in captured if "compile" in c][0]
+    upload_cmd = [c for c in captured if "upload" in c][0]
+    assert custom in compile_cmd
+    assert custom in upload_cmd
+
+
+def test_setup_rejects_unknown_board(capsys):
+    args = argparse.Namespace(serial=None, board="uno", fqbn=None)
+    assert cli.cmd_setup(args) == 1
+    assert "Unknown board" in capsys.readouterr().out
+
+
+def test_pairing_prints_resolved_fqbn_when_no_board(tmp_path, monkeypatch, capsys):
+    secrets_path = tmp_path / "secrets.h"
+    monkeypatch.setattr(cli, "SECRETS_PATH", secrets_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "y")
+    monkeypatch.setattr(cli.keychain, "set_pairing_key", mock.Mock())
+    monkeypatch.setattr(cli, "find_and_flash", lambda *a, **k: "not_found")
+    args = argparse.Namespace(serial=None, board="qtpy", fqbn=None)
+    assert cli.cmd_pairing(args) == 0
+    out = capsys.readouterr().out
+    assert cli.BOARD_PRESETS["qtpy"] in out
 
