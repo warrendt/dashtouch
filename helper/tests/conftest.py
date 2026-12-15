@@ -2,7 +2,18 @@ import subprocess
 
 import pytest
 
-from dashtouch_helper import webui
+from dashtouch_helper import serial_link, webui
+
+
+@pytest.fixture(autouse=True)
+def no_live_probes(monkeypatch, tmp_path):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected live probe")
+
+    monkeypatch.setenv("HOME", str(tmp_path))  # includes health's LaunchAgent check
+    monkeypatch.setattr(serial_link.serial, "Serial", forbidden)
+    monkeypatch.setattr(serial_link.serial.tools.list_ports, "comports", forbidden)
+    monkeypatch.setattr("ctypes.CDLL", forbidden)
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +40,7 @@ def never_touch_the_real_keychain(monkeypatch):
         if isinstance(argv0, str) and argv0.split("/")[-1] == "security":
             raise AssertionError(
                 "a test tried to run the real `security` binary: "
-                f"{args!r}\nThis would read or write the developer's actual "
+                "This would read or write the developer's actual "
                 "login Keychain. Patch subprocess.run (see test_keychain.py) "
                 "or the keychain function you're exercising."
             )

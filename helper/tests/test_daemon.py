@@ -14,6 +14,11 @@ VECTORS = json.loads(
     (pathlib.Path(__file__).parents[2] / "docs" / "protocol-vectors.json").read_text()
 )
 KEY = bytes.fromhex(VECTORS["pairing_key"])
+TERMINAL = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
+
+
+def approved():
+    return True, 42, TERMINAL
 
 
 def make_ev_line(key: bytes, nonce_hex: str, counter: int, slot: int, score: int) -> str:
@@ -47,7 +52,28 @@ def make_daemon():
          mock.patch.object(daemon.keychain, "get_password", return_value="pw123"):
         d = daemon.Daemon("SER1")
     d._ser = FakeSerial()
+    d._probe = approved
     return d
+
+
+@pytest.mark.parametrize("sample", [(False, 42, TERMINAL), (True, 42, "/Chat"), None])
+def test_denied_consumes_before_encryption(sample):
+    d = make_daemon()
+    d._probe = lambda: sample
+    with mock.patch.object(protocol, "encrypt_password", wraps=protocol.encrypt_password) as encrypt:
+        d.handle_line(VECTORS["ev_line"])
+        d._probe = approved
+        d.handle_line(VECTORS["ev_line"])
+        assert not encrypt.called
+    assert d._last_counter == VECTORS["counter"]
+    assert not d._ser.written and d.state["last_match"] is None
+
+
+def test_switch_after_encryption_prevents_write():
+    d = make_daemon()
+    d._probe = mock.Mock(side_effect=[approved(), approved(), (True, 43, TERMINAL)] * 2)
+    d.handle_line(VECTORS["ev_line"])
+    assert not d._ser.written and d.state["last_match"] is None
 
 
 def make_unconfigured_daemon():
@@ -364,6 +390,7 @@ def test_daemon_picks_up_rotated_password_after_ttl(monkeypatch):
          mock.patch.object(daemon.keychain, "get_password", return_value="old"):
         d = daemon.Daemon("SER1")
     d._ser = FakeSerial()
+    d._probe = approved
 
     # First touch: within the TTL window, gets the "old" password.
     d.handle_line(VECTORS["ev_line"])
@@ -392,6 +419,7 @@ def test_daemon_does_not_reread_keychain_within_ttl(monkeypatch):
          mock.patch.object(daemon.keychain, "get_password", return_value="old") as gp:
         d = daemon.Daemon("SER1")
         d._ser = FakeSerial()
+        d._probe = approved
         d.handle_line(VECTORS["ev_line"])
         assert gpk.call_count == 1
         assert gp.call_count == 1
