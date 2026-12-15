@@ -38,11 +38,15 @@ Both targeted failures received `RED_EVIDENCE_OK`. The coordinator holds `phase1
 
 ## Deviations from Plan
 
-The classifier ran from scratch because it rejects repository symlinks pointing outside the checkout. The coordinator owns the isolated example-header compile and shared planning updates. SAFE-04 still needs that compile result.
+The classifier ran from scratch because it rejects repository symlinks pointing outside the checkout. The coordinator completed the isolated example-header compile after the host tests.
 
 ## Limits
 
-No board build, hardware, real credentials or flash in this run. Fakes exercise the gate, not USB delivery or board crypto. Zero and repeated challenges are rejected; the random source exposes no error result. A focus change after approval can still redirect authorised input. Earlier output cannot be recalled.
+The final compile used only the public example key. No hardware, real credentials or flash. Fakes exercise the gate, not USB delivery or board crypto. Zero and repeated challenges are rejected; the random source exposes no error result. A focus change after approval can still redirect authorised input. Earlier output cannot be recalled.
+
+## Final integration
+
+`ad703ae` requires a sensor-confirmed lift before another scan can trigger, even if the finger stays down beyond the old wait. All 40 host checks passed. The ESP32-S3 build linked at 437,626 bytes of program storage and 56,236 bytes of global data. External evidence: `phase1b/firmware-tests.txt`, `phase1b/compile.log` and `phase1b/compiled-inputs.sha256`. The dummy image must never be uploaded.
 
 ## Self-Check: PASSED
 

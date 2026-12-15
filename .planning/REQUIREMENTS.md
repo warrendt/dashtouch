@@ -6,10 +6,10 @@
 
 ### Wrong-field safety gate (Phase 1, overriding the original skeleton order)
 
-- [ ] **SAFE-01**: The helper permits verified matches only with fresh secure input and a recognised foreground authentication process. Unknown evidence, ordinary apps and errors deny.
-- [ ] **SAFE-02**: Withhold denied replies. Updated firmware rechecks through the helper before each small chunk and Return. Stop on changed focus, pause, invalid responses or timeout and wipe the pending text.
-- [ ] **SAFE-03**: A refused valid match consumes its counter. Explain local refusals without secrets. Preserve existing authentication, replay, reconnect and naming PAUSE behaviour.
-- [ ] **SAFE-04**: Prove decisions and stop paths with synthetic data, compile the board with a dummy key, and document old-board limits, remaining focus risks and manual flashing. No live checks or flashing.
+- [x] **SAFE-01**: The helper permits verified matches only with fresh secure input and a recognised foreground authentication process. Unknown evidence, ordinary apps and errors deny.
+- [x] **SAFE-02**: Withhold denied replies. Updated firmware rechecks through the helper before each small chunk and Return. Stop on changed focus, pause, invalid responses or timeout and wipe the pending text.
+- [x] **SAFE-03**: A refused valid match consumes its counter. Explain local refusals without secrets. Preserve existing authentication, replay, reconnect and naming PAUSE behaviour.
+- [x] **SAFE-04**: Prove decisions and stop paths with synthetic data, compile the board with a dummy key, and document old-board limits, remaining focus risks and manual flashing. No live checks or flashing.
 
 ### Read-only app skeleton
 
@@ -44,10 +44,10 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SAFE-01 | Phase 1 | Pending |
-| SAFE-02 | Phase 1 | Pending |
-| SAFE-03 | Phase 1 | Pending |
-| SAFE-04 | Phase 1 | Pending |
+| SAFE-01 | Phase 1 | Complete |
+| SAFE-02 | Phase 1 | Complete |
+| SAFE-03 | Phase 1 | Complete |
+| SAFE-04 | Phase 1 | Complete |
 | MENU-01 | Phase 2 | Pending |
 | STAT-01 | Phase 2 | Pending |
 | STAT-02 | Phase 2 | Pending |

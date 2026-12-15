@@ -1,13 +1,15 @@
 ---
 phase: "01"
 slug: safety-gate
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-15"
 ---
 
 # Soft gate validation
+
+Completed under the authorised fake-only and compile-only boundary. See [verification](01-VERIFICATION.md) for final results and evidence locations.
 
 Use only the external scratch root in the brief. Redirect HOME, TMPDIR, caches and output there. Use `.venv/bin/python -B -m pytest -p no:cacheprovider --tb=no` with `helper` and scratch test dependencies on PYTHONPATH. Preserve the Keychain guard. Block live focus probes; use synthetic inputs and mocked devices only. No real foreground queries or GUI drives. Zero collection and unexpected skips are failures.
 

@@ -17,7 +17,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 
 ### Active
 
-- [ ] First: fail-closed helper gate with fake-only proof, including the limits of macOS focus signals and USB keyboard delivery.
+- [x] First: soft helper gate and firmware interruption with [fake-only verification](phases/01-safety-gate/01-VERIFICATION.md) and a dummy-key build.
 - [ ] Next: read-only menu, live status card, Settings shell and isolated tests.
 - [ ] Direct Keychain update, guided enrolment and naming, and reliable helper autostart.
 - [ ] Developer ID signed and notarised distribution with verifiable release evidence.

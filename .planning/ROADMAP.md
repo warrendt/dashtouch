@@ -6,7 +6,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 
 ## Phases
 
-- [ ] **Phase 1: Safety Gate** - Refuse unsafe matches in the helper, even without the app.
+- [x] **Phase 1: Safety Gate** - Guard matches in the helper and recheck before each output step. [Verified in isolation](phases/01-safety-gate/01-VERIFICATION.md), 2026-12-15.
 - [ ] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings.
 - [ ] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item.
 - [ ] **Phase 4: Finger Enrolment and Names** - Enrol a free slot and name occupied slots through the helper.
@@ -28,8 +28,8 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   4. Isolated tests and a compile-only ESP32-S3 build use synthetic data. The security note covers residual risk, old firmware and terminal ambiguity.
 **Plans**: 2 plans sharing one wire contract, helper and firmware in parallel.
 
-- [ ] [01-01](phases/01-safety-gate/01-01-PLAN.md) — Mac gate, refusal reporting and checkpoint handling.
-- [ ] [01-02](phases/01-safety-gate/01-02-PLAN.md) — Board checkpoints and abort handling; compile only.
+- [x] [01-01](phases/01-safety-gate/01-01-PLAN.md) — Mac gate, refusal reporting and checkpoint handling.
+- [x] [01-02](phases/01-safety-gate/01-02-PLAN.md) — Board checkpoints and abort handling; compile only.
 
 ### Phase 2: Native App Skeleton and Tests
 **Goal**: Users can distinguish an unavailable helper, disconnected board and sensor problem from a read-only native menu and reach one Settings window. See the [native skeleton handoff and test matrix](research/NATIVE-SKELETON.md).
@@ -91,7 +91,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Safety Gate | 0/2 | Replanned | - |
+| 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
 | 2. Native App Skeleton and Tests | 0/TBD | Not started | - |
 | 3. Password Storage | 0/TBD | Not started | - |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |

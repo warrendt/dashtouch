@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: executing
+status: planning
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 2
-  completed_plans: 0
-  percent: 0
+  completed_plans: 2
+  percent: 17
 ---
 
 # Project State
@@ -16,20 +16,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 1: soft gate, isolated verification and compile only.
+**Current focus:** Phase 2: native app skeleton and tests, planning only.
 
 ## Current Position
 
-Phase: 1 of 6 (Safety Gate)
+Phase: 2 of 6 (Native App Skeleton and Tests)
 Plan: 0 of 2 completed in current phase
-Status: Phase 1 authorised. No flash. Phase 2 planning only.
-Last activity: 2026-12-15 — Replanned after the owner chose the softer gate.
+Status: Phase 1 verified with fakes; Phase 2 planning only.
+Last activity: 2026-12-15 — 270 helper tests, 40 firmware host checks and the example-key ESP32-S3 compile passed. No flash.
 
-Progress: [░░░░░░░░░░] 0%
+Phase progress: [██░░░░░░░░] 1/6 (17%)
 
 ## Performance Metrics
 
-Total plans completed: 0. Total execution time: 0 hours. No duration or trend data yet.
+Total plans completed: 2. Both belong to Phase 1.
 
 ## Accumulated Context
 
@@ -41,7 +41,7 @@ Total plans completed: 0. Total execution time: 0 hours. No duration or trend da
 
 ### Pending Todos
 
-- Verify both halves in isolation; hand off flashing to the owner. Stop after Phase 2 planning.
+- Flashing is an owner action. Never upload the dummy build. No Phase 2 execution authorised.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 0. Total execution time: 0 hours. No duration or trend da
 ## Session Continuity
 
 Last session: 2026-12-15
-Current position: Phase 1 replanned, awaiting implementation evidence.
-Resume file: .planning/phases/01-safety-gate/01-01-PLAN.md
+Current position: Phase 1 complete. Phase 2 planning only.
+Resume file: .planning/phases/02-native-app-skeleton-and-tests/02-CONTEXT.md

@@ -57,3 +57,5 @@ No live macOS, Keychain, GUI or board verification. Secure input is global. The 
 ## Self-Check: PASSED
 
 All nine helper files and all six task commits verified. The helper diff passed the whitespace check.
+
+`ad703ae` additionally clears stale denial state when the board reports a fresh `NO_MATCH` without a preceding `TOUCH`. The full isolated helper run passed 270 cases (`phase1b/helper-suite.txt`).
