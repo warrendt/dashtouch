@@ -29,7 +29,10 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   3. Users see a local refusal, not a delivery success. A denied valid event consumes its counter once. No credential, field content or raw event appears in output.
   4. Repeatable fake clock, focus and transport tests distinguish pre-send silence from simulated focus loss after handoff. Authentication, replay rejection, reconnects and unrelated commands retain their expected behaviour.
   5. The adoption decision states which typing workflows stop working and why a successful pre-send check cannot guarantee delivery. Rollout stays blocked pending explicit review.
-**Plans**: TBD
+**Plans**: 2 sequential plans, 6 tasks. Planning only; no execution authorised.
+
+- [ ] Wave 1 · [01-01](phases/01-safety-gate/01-01-PLAN.md) — Refuse before encryption, assess macOS signals and keep the local refusal visible through timeout.
+- [ ] Wave 2 · [01-02](phases/01-safety-gate/01-02-PLAN.md) — After 01-01, check status and history with fakes, demonstrate the focus race and stop for an adoption decision.
 
 ### Phase 2: Native App Skeleton and Tests
 **Goal**: Users can distinguish an unavailable helper, disconnected board and sensor problem from a read-only native menu and reach one Settings window. See the [native skeleton handoff and test matrix](research/NATIVE-SKELETON.md).
@@ -91,7 +94,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Safety Gate | 0/TBD | Not started | - |
+| 1. Safety Gate | 0/2 | Planned, on hold | - |
 | 2. Native App Skeleton and Tests | 0/TBD | Not started | - |
 | 3. Password Storage | 0/TBD | Not started | - |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |

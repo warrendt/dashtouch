@@ -82,14 +82,14 @@ board EV line -> handle_line -> refresh creds -> verify_ev (reject => no reply, 
 |---|---|---|---|
 | A1 | Attached hardware matches the reviewed firmware | Summary | Source confirms the timeout; no device test or version check |
 | A2 | A system-wide secure-input state can be read by an in-process helper reader without a supported owner query | Feasibility | The reader mechanism choice may be restricted by launchd/session context; verify at implementation with fakes only |
-| A3 | Console-session identity is obtainable by the helper | Architecture | If not, unsupported-session simply denies |
+| A3 | The helper can establish that the intended foreground surface belongs to its active session | Architecture | [CGSessionCopyCurrentDictionary](https://developer.apple.com/documentation/coregraphics/cgsessioncopycurrentdictionary()) describes the caller's session only and can be absent. It cannot prove the foreground prompt. Unknown means refusal. |
 
 ## Open Questions
 1. **Owner decision (blocking rollout):** accept that all HID typing is refused until a bound transport (e.g. the separate smart-card path) exists, or keep the feature off. Recommendation: ship refusal, stop for review (D-03).
 2. Whether a non-secret denial indicator belongs in `daemon.state` (consumed by `/api/status`) versus log-only. Recommendation: a reason-code field, defined in planning so Phase 2 can read it.
 
 ## Environment Availability
-The existing tests use pytest and fakes. The local virtual environment lacked pytest; baseline tests used a scratch-only installation. Keep test dependencies and caches outside the repository and real home.
+The existing tests use pytest and fakes. The local virtual environment lacked pytest; baseline tests used a scratch-only installation. Node is available for a headless check of the existing web ring function. Keep test dependencies and caches outside the repository and real home.
 
 ## Validation Architecture
 ### Test Framework

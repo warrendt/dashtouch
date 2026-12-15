@@ -1,10 +1,10 @@
 ---
 gsd_state_version: '1.0'
-status: planning
+status: planned
 progress:
   total_phases: 6
   completed_phases: 0
-  total_plans: 0
+  total_plans: 2
   completed_plans: 0
   percent: 0
 ---
@@ -21,9 +21,9 @@ See: .planning/PROJECT.md (updated 2026-12-15)
 ## Current Position
 
 Phase: 1 of 6 (Safety Gate)
-Plan: 0 of TBD in current phase
-Status: Ready to plan
-Last activity: 2026-12-15 — Mapped all 15 v1 requirements to six phases. No execution authorised.
+Plan: 0 of 2 completed in current phase
+Status: Planned; execution not authorised
+Last activity: 2026-12-15 — Mapped 15 requirements to six phases and planned two sequential waves for Phase 1.
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -41,7 +41,7 @@ Total plans completed: 0. Total execution time: 0 hours. No duration or trend da
 
 ### Pending Todos
 
-- Plan Phase 1 from [01-CONTEXT.md](phases/01-safety-gate/01-CONTEXT.md) and the [helper review](research/SUMMARY.md). Stop after planning.
+- Hold at planning. Review [the helper gate](phases/01-safety-gate/01-01-PLAN.md) and [the proof and decision](phases/01-safety-gate/01-02-PLAN.md) before any separate implementation request.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 0. Total execution time: 0 hours. No duration or trend da
 ## Session Continuity
 
 Last session: 2026-12-15
-Stopped at: Roadmap and traceability initialised. Phase 1 planning is next.
-Resume file: None
+Stopped at: Phase 1 planned. No implementation, adoption or phase transition.
+Resume file: .planning/phases/01-safety-gate/01-01-PLAN.md
