@@ -7,7 +7,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 ## Phases
 
 - [x] **Phase 1: Safety Gate** - Guard matches in the helper and recheck before each output step. [Verified in isolation](phases/01-safety-gate/01-VERIFICATION.md), 2026-12-15.
-- [ ] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings.
+- [x] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings. [Verified offscreen](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md), 2026-12-15.
 - [ ] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item.
 - [ ] **Phase 4: Finger Enrolment and Names** - Enrol a free slot and name occupied slots through the helper.
 - [ ] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration.
@@ -41,10 +41,10 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   3. The open card updates in place from checking to fresh. A failed fetch shows unavailable if no data exists, otherwise stale readings with the local last-success time. Refresh recovers without discarding good data.
   4. Settings opens or refocuses one 540 pt window with grouped Forms and toolbar panes General, Integrations, Advanced and About. The title follows the pane, selection survives reopening and About selects that pane in the same window.
   5. Deterministic unit tests cover loopback selection, redirect refusal, transport and decoding errors, freshness transitions, menu order and actions, and Settings routing without hardware, a live helper, Keychain or personal preferences. Isolated light/dark screenshots show the menu and panes against design spec §§3–4.
-**Plans**: Two sequential plans, six tasks. Await separate execution authorisation.
+**Plans**: Two sequential plans, six tasks complete.
 
-- [ ] Wave 1 · [02-01](phases/02-native-app-skeleton-and-tests/02-01-PLAN.md) — Native accessory, status menu, read-only loopback client, simulated readings and refresh lifecycle.
-- [ ] Wave 2 · [02-02](phases/02-native-app-skeleton-and-tests/02-02-PLAN.md) — After 02-01, toolbar Settings and About, isolated tests, offscreen light/dark evidence and local app assembly.
+- [x] Wave 1 · [02-01](phases/02-native-app-skeleton-and-tests/02-01-PLAN.md) — Native accessory, status menu, read-only loopback client, simulated readings and refresh lifecycle.
+- [x] Wave 2 · [02-02](phases/02-native-app-skeleton-and-tests/02-02-PLAN.md) — Toolbar Settings and About, isolated tests, offscreen light/dark evidence and local app assembly.
 
 **UI hint**: yes
 
@@ -96,7 +96,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
-| 2. Native App Skeleton and Tests | 0/2 | Planned | - |
+| 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
 | 3. Password Storage | 0/TBD | Not started | - |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |
 | 5. Helper at Login | 0/TBD | Not started | - |

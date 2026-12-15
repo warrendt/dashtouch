@@ -1,15 +1,15 @@
 ---
 phase: "02"
 slug: native-app-skeleton-and-tests
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-15"
 ---
 
-# Phase 2 validation strategy · planned only
+# Phase 2 validation · isolated evidence
 
-Use XCTest with a local Swift package under `macos/`. On future authorisation, verify compiler and test prerequisites first. Redirect HOME, CFFIXED_USER_HOME, TMPDIR, caches, scratch build and module output into private external scratch. Stop if isolation is unavailable. No live helper, account preferences, device, Keychain, GUI automation, signing or paid services.
+XCTest runs against the local Swift package under `macos/`. The runner redirects HOME, CFFIXED_USER_HOME, TMPDIR, caches, scratch build and module output into private external scratch. Tests use no live helper, account preferences, device, Keychain or signed-in GUI. The new brief separately authorised one read-only loopback check outside the test suite.
 
 | Requirements | Future verification |
 |---|---|
@@ -21,7 +21,7 @@ Use XCTest with a local Swift package under `macos/`. On future authorisation, v
 
 ## Per-task verification map
 
-All six checks are pending. Wave 1 task 1 supplies the package, fakes and isolated check runner; prior to that the runner and targets do not exist.
+Both waves are complete. The runner, fakes and render harness live under `macos/`. The checks below ran as part of the full suite or bundle verification.
 
 | Plan / task | Planned selection in `macos/check.sh` | Failure signal |
 |---|---|---|
@@ -32,4 +32,4 @@ All six checks are pending. Wave 1 task 1 supplies the package, fakes and isolat
 | 02-02 / 2 | PaneTests | Wrong menu order, pane, sizing, selection or shared refresh behaviour |
 | 02-02 / 3 | bundle, then all | Invalid metadata, missing image, failing render review or suite failure |
 
-No planned test currently exists. A zero-selection, failed assertion, unexpected live access, missing screenshot or uncovered state blocks sign-off. Save sanitised outputs outside Git and distinguish offscreen evidence from native interaction. Do not execute these checks during planning.
+All 22 Swift cases passed, including both appearance checks. The separate helper suite passed 270 tests. The bundle runner validated 34 fresh renders. See [verification](02-VERIFICATION.md) for paths and limits.

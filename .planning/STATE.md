@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: planned
+status: paused
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 4
-  completed_plans: 2
-  percent: 17
+  completed_plans: 4
+  percent: 33
 ---
 
 # Project State
@@ -16,20 +16,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 2: native app skeleton and tests, planning only.
+**Current focus:** Phase 2 verified. Phase 3 requires a separate decision.
 
 ## Current Position
 
 Phase: 2 of 6 (Native App Skeleton and Tests)
-Plan: 0 of 2 completed in current phase
-Status: Phase 1 verified with fakes; Phase 2 planned, execution not authorised.
-Last activity: 2026-12-15 — Planned the menu, live read-only card, Settings and isolated tests after 270 helper tests, 40 firmware checks and an example-key ESP32-S3 compile passed. No flash.
+Plan: 2 of 2 complete in current phase
+Status: Unsigned local build and offscreen verification complete.
+Last activity: 2026-12-15 — 22 Swift tests, 270 helper cases, 34 PNGs and a single successful read-only status check. No deployment.
 
-Phase progress: [██░░░░░░░░] 1/6 (17%)
+Phase progress: [███░░░░░░░] 2/6 (33%)
 
 ## Performance Metrics
 
-Total plans completed: 2. Both belong to Phase 1.
+Total plans completed: 4 across two phases.
 
 ## Accumulated Context
 
@@ -41,7 +41,7 @@ Total plans completed: 2. Both belong to Phase 1.
 
 ### Pending Todos
 
-- Flashing is an owner action. Never upload the dummy build. No Phase 2 execution authorised.
+- Flashing is an owner action. Never upload the dummy build. Await separate approval before Phase 3.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 2. Both belong to Phase 1.
 ## Session Continuity
 
 Last session: 2026-12-15
-Stopped at: Phase 1 complete. Phase 2 planned only.
-Resume file: .planning/phases/02-native-app-skeleton-and-tests/02-01-PLAN.md
+Stopped at: Phase 2 complete. Phase 3 not started.
+Resume file: .planning/ROADMAP.md

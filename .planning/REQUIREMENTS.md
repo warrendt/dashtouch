@@ -13,11 +13,11 @@
 
 ### Read-only app skeleton
 
-- [ ] **MENU-01**: The user can launch a macOS 15+ accessory app, open a native menu from a shape-changing template icon, refresh, open Settings or About, and quit the app independently of the helper.
-- [ ] **STAT-01**: The user sees separate device and sensor readings from loopback `GET /api/status`, including alternate helper ports, disconnected and indeterminate states, without the app requesting credentials or tokens.
-- [ ] **STAT-02**: The user sees checking, fresh, unavailable and stale states, a last-success time when available and a recovery action. Refresh updates the open card without discarding good data.
-- [ ] **PREF-01**: The user can open and refocus one native Settings window with toolbar panes General, Integrations, Advanced and About, grouped Forms and restored selection. About targets the same window.
-- [ ] **TEST-01**: A developer can run deterministic unit tests for endpoint selection, transport and decoding, state transitions, menu structure/actions and Settings routing without hardware, live helper, real Keychain or personal preferences. Isolated light/dark evidence covers the UI.
+- [x] **MENU-01**: The user can launch a macOS 15+ accessory app, open a native menu from a shape-changing template icon, refresh, open Settings or About, and quit the app independently of the helper.
+- [x] **STAT-01**: The user sees separate device and sensor readings from loopback `GET /api/status`, including alternate helper ports, disconnected and indeterminate states, without the app requesting credentials or tokens.
+- [x] **STAT-02**: The user sees checking, fresh, unavailable and stale states, a last-success time when available and a recovery action. Refresh updates the open card without discarding good data.
+- [x] **PREF-01**: The user can open and refocus one native Settings window with toolbar panes General, Integrations, Advanced and About, grouped Forms and restored selection. About targets the same window.
+- [x] **TEST-01**: A developer can run deterministic unit tests for endpoint selection, transport and decoding, state transitions, menu structure/actions and Settings routing without hardware, live helper, real Keychain or personal preferences. Isolated light/dark evidence covers the UI.
 
 ### Password
 
@@ -48,11 +48,11 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 | SAFE-02 | Phase 1 | Complete |
 | SAFE-03 | Phase 1 | Complete |
 | SAFE-04 | Phase 1 | Complete |
-| MENU-01 | Phase 2 | Pending |
-| STAT-01 | Phase 2 | Pending |
-| STAT-02 | Phase 2 | Pending |
-| PREF-01 | Phase 2 | Pending |
-| TEST-01 | Phase 2 | Pending |
+| MENU-01 | Phase 2 | Complete |
+| STAT-01 | Phase 2 | Complete |
+| STAT-02 | Phase 2 | Complete |
+| PREF-01 | Phase 2 | Complete |
+| TEST-01 | Phase 2 | Complete |
 | PASS-01 | Phase 3 | Pending |
 | PASS-02 | Phase 3 | Pending |
 | FING-01 | Phase 4 | Pending |

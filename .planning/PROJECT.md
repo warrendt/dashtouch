@@ -18,7 +18,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 ### Active
 
 - [x] First: soft helper gate and firmware interruption with [fake-only verification](phases/01-safety-gate/01-VERIFICATION.md) and a dummy-key build.
-- [ ] Next: read-only menu, live status card, Settings shell and isolated tests.
+- [x] Read-only menu, live status card, Settings shell and [isolated tests](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md).
 - [ ] Direct Keychain update, guided enrolment and naming, and reliable helper autostart.
 - [ ] Developer ID signed and notarised distribution with verifiable release evidence.
 
@@ -29,7 +29,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 
 ## Context and constraints
 
-The 15 December 2026 revision authorises Phase 1 helper implementation, mock tests and firmware compilation only, then Phase 2 planning. No flashing or live deployment. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim; record app choices in planning.
+The third brief authorises both Phase 2 plans, the unsigned local build, offscreen evidence and one read-only loopback check. No flashing, signing or live deployment. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim; record app choices in planning.
 
 For development and verification, use synthetic inputs, mock services and isolated storage. No real passwords or notary secrets, signed-in GUI automation, writes in the user's home, paid resources or Apple agreements. Use the brief's external scratch directory for all temporary files, build products, test output and screenshots. Keep machine paths and run reports out of Git. A release prerequisite that cannot be met under these rules is a blocker, not permission to proceed.
 
@@ -43,4 +43,4 @@ For development and verification, use synthetic inputs, mock services and isolat
 | Resolve the actual board account before any write | The status response omits the CLI serial override | Open for password phase |
 | Treat registration separately from plist presence | The current uninstall path and status row can disagree | Open for login phase |
 
-Last updated: 2026-12-15, initial planning.
+Last updated: 2026-12-15, Phase 2 verified.
