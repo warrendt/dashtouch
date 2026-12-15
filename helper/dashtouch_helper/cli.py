@@ -25,7 +25,15 @@ from . import keychain, serial_link, webui
 
 REPO = pathlib.Path(__file__).parents[2]
 SECRETS_PATH = REPO / "firmware" / "dashtouch" / "secrets.h"
-FQBN = "esp32:esp32:adafruit_qtpy_esp32s3_nopsram:CDCOnBoot=cdc,USBMode=default"
+# Target: YD-ESP32-S3 (ESP32-S3-WROOM-1-N16R8: 16MB QIO flash, 8MB OPI PSRAM).
+# USBMode=default (USB-OTG/TinyUSB) is required for USBHIDKeyboard;
+# CDCOnBoot=cdc exposes the helper's /dev/cu.usbmodem* serial link on the same
+# native USB-C port (GPIO 19/20).
+FQBN = (
+    "esp32:esp32:esp32s3:"
+    "USBMode=default,CDCOnBoot=cdc,FlashMode=qio,FlashSize=16M,PSRAM=opi,"
+    "PartitionScheme=app3M_fat9M_16MB"
+)
 PLIST_PATH = pathlib.Path.home() / "Library" / "LaunchAgents" / "com.dashtouch.helper.plist"
 # Not shared, world-readable /tmp — launchd's stdout/stderr log for the
 # helper (which includes the web UI's origin) lives under the user's own

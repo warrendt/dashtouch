@@ -2,16 +2,30 @@
 // Hardware configuration. Everything here is safe to commit.
 
 // --- Sensor UART pins ------------------------------------------------
-// Defaults follow the QT Py silkscreen: we transmit on the pad labeled
-// TX (GPIO 5) and receive on the pad labeled RX (GPIO 16). Wire the
-// sensor's yellow (TXD) lead to RX and brown (RXD) to TX.
+// GPIO 5 (TX), GPIO 16 (RX), and GPIO 8 (WAKEUP) are free on the
+// YD-ESP32-S3 (ESP32-S3-WROOM-1-N16R8) as well as the Adafruit QT Py
+// ESP32-S3 — they avoid USB (GPIO 19/20), Octal PSRAM (GPIO 35-37),
+// and strapping pins.
+// Wire the sensor's yellow (TXD) lead to RX (GPIO 16) and brown (RXD)
+// to TX (GPIO 5).
 //
 // If fp_loopback shows your board's TX pad flooding zeros (one known
-// unit does this), swap the two values below — and only then.
+// QT Py unit does this), swap the two values below — and only then.
 #define DT_FP_TX_PIN 5
 #define DT_FP_RX_PIN 16
 
 #define DT_UART_BAUD 57600
+
+// --- On-board status RGB LED (WS2812B) -------------------------------
+// YD-ESP32-S3 (VCC-GND N16R8) wires its WS2812B to GPIO 48 (note: the
+// PCB's "RGB" solder jumper pad next to the LED must be bridged to
+// enable GPIO 48 control; some clone revisions use GPIO 38 instead).
+// Adafruit QT Py defines PIN_NEOPIXEL (39) and NEOPIXEL_POWER (38) in
+// its board variant; led.cpp prefers the variant's PIN_NEOPIXEL when
+// present and falls back to DT_NEOPIXEL_PIN otherwise.
+#ifndef DT_NEOPIXEL_PIN
+#define DT_NEOPIXEL_PIN 48
+#endif
 
 // --- Behavior --------------------------------------------------------
 #define DT_POLL_MS 150          // GenImg poll cadence while idle

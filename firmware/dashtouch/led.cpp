@@ -1,5 +1,13 @@
 #include "led.h"
 #include "settings.h"
+#include "config.h"
+
+// QT Py variants define PIN_NEOPIXEL (and NEOPIXEL_POWER). The generic
+// esp32s3 Dev Module variant defines PIN_RGB_LED (48) rather than
+// PIN_NEOPIXEL, so fall back to DT_NEOPIXEL_PIN from config.h.
+#ifndef PIN_NEOPIXEL
+#define PIN_NEOPIXEL DT_NEOPIXEL_PIN
+#endif
 
 // Aura constants: modes 1=breathe 2=flash 3=on 4=off; colors 1=red 2=blue
 // 3=purple 4=green 5=yellow 6=cyan 7=white. Full palette verified on this
@@ -43,13 +51,13 @@ void ledInit(R503* sensor) {
   pinMode(NEOPIXEL_POWER, OUTPUT);
   digitalWrite(NEOPIXEL_POWER, HIGH);
 #endif
-  neopixelWrite(PIN_NEOPIXEL, 0, 0, 0);
+  rgbLedWrite(PIN_NEOPIXEL, 0, 0, 0);
 #endif
 }
 
 void boardLedRed(bool on) {
 #ifdef PIN_NEOPIXEL
-  neopixelWrite(PIN_NEOPIXEL, on ? 32 : 0, 0, 0);
+  rgbLedWrite(PIN_NEOPIXEL, on ? 32 : 0, 0, 0);
 #endif
 }
 
