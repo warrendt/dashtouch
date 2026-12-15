@@ -32,7 +32,7 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 **Plans**: TBD
 
 ### Phase 2: Native App Skeleton and Tests
-**Goal**: Users can distinguish an unavailable helper, disconnected board and sensor problem from a read-only native menu and reach one Settings window.
+**Goal**: Users can distinguish an unavailable helper, disconnected board and sensor problem from a read-only native menu and reach one Settings window. See the [native skeleton handoff and test matrix](research/NATIVE-SKELETON.md).
 **Depends on**: Phase 1
 **Requirements**: MENU-01, STAT-01, STAT-02, PREF-01, TEST-01
 **Success Criteria** (what must be TRUE):
