@@ -94,7 +94,7 @@ bundle() {
         for pane in general integrations advanced about; do
             set -- "$@" "settings-$pane-light.png" "settings-$pane-dark.png"
         done
-        for state in empty ready identity-blocked saving saved denied error; do
+        for state in empty ready identity-blocked saving saved denied error long-board confirmation; do
             set -- "$@" "password-$state-light.png" "password-$state-dark.png"
         done
         for image do

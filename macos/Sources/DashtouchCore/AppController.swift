@@ -3,13 +3,14 @@ import Observation
 
 @MainActor public final class AppController: NSObject, NSApplicationDelegate {
     private let store: StatusStore
+    private let password: PasswordModel
     private var item: NSStatusItem?
     private lazy var settings = SettingsController(
         activate: { NSApp.activate() },
-        makeWindow: { [store] in SettingsWindow(store: store, version: .current) }
+        makeWindow: { [store, password] in SettingsWindow(store: store, version: .current, password: password) }
     )
     private lazy var statusMenu = StatusMenu(
-        read: { [store] in store.reading },
+        read: { [weak self] in self?.reading ?? .checking },
         visibility: { [store] in store.setMenuOpen($0) },
         perform: { [weak self] in self?.perform($0) },
         copy: { text in
@@ -21,7 +22,10 @@ import Observation
     public override init() {
         let client = StatusClient.live()
         store = StatusStore(fetch: { try await client.fetch() })
+        password = PasswordModel(resolve: { await client.resolve(expected: $0) }, writer: KeychainWriter.live(),
+                                 refresh: { [store] in store.refresh() })
         super.init()
+        store.onIdentity = { [weak password] in password?.observe($0) }
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -33,8 +37,15 @@ import Observation
         store.refresh()
     }
 
+    private var reading: CardReading { store.reading.showingSave(password.saving) }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        password.deactivate()
+        store.stop()
+    }
+
     private func observeStatus() {
-        let reading = withObservationTracking { store.reading } onChange: { [weak self] in
+        let reading = withObservationTracking { self.reading } onChange: { [weak self] in
             Task { @MainActor in self?.observeStatus() }
         }
         let image = NSImage(systemSymbolName: reading.state.symbol, accessibilityDescription: "Dashtouch")

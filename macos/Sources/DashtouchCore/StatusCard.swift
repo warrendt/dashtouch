@@ -6,6 +6,7 @@ enum UI {
     static let cardWidth: CGFloat = 310, cardInset: CGFloat = 14, symbol: CGFloat = 16
     static let barIcon: CGFloat = 18, pillHeight: CGFloat = 18, row: CGFloat = 22
     static let settingsWidth: CGFloat = 540, minHeight: CGFloat = 320, maxHeight: CGFloat = 640
+    static let passwordWidth: CGFloat = 280, passwordHeight: CGFloat = 384
     static let aboutIcon: CGFloat = 92, aboutRadius: CGFloat = 16
 }
 
@@ -65,6 +66,12 @@ struct CardReading: Equatable {
     }
 
     var safeDetail: String { "Dashtouch · \(badge)\n\(subtitle)" }
+
+    func showingSave(_ saving: Bool) -> Self {
+        guard saving else { return self }
+        return Self(state: .checking, badge: "Saving", subtitle: "Saving to Keychain…", rows: rows,
+                    checked: checked, refreshing: true, failed: false)
+    }
 }
 
 struct StatusPill: View {

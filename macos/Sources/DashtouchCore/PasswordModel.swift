@@ -77,7 +77,9 @@ import SwiftUI
     func observe(_ reading: BoardIdentity) {
         guard active, let account else { return }
         switch reading {
-        case .failure(let reason): reset(blocked: reason)
+        // The helper can fail its follow-up refresh after Keychain has already
+        // returned. Revoke authority without making a completed write look lost.
+        case .failure(let reason): reset(blocked: reason, keepReceipt: true)
         case .success(let next) where next != account: reset(blocked: .changed)
         default: break
         }
@@ -107,13 +109,13 @@ import SwiftUI
         editorID = UUID()
     }
 
-    private func reset(blocked reason: BoardProblem? = nil) {
+    private func reset(blocked reason: BoardProblem? = nil, keepReceipt: Bool = false) {
         generation += 1
         work?.cancel()
         expiry?.cancel()
         expires = nil
         confirmation = nil
-        result = nil
+        if !keepReceipt { result = nil }
         identity = reason.map { .failure($0) }
         clearEditor()
         if let range = pending?.indices { pending?.resetBytes(in: range) }

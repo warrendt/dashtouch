@@ -27,14 +27,16 @@ struct SettingsContent: View {
     let pane: SettingsPane
     let store: StatusStore
     let version: AppVersion
+    let password: PasswordModel
 
     var body: some View {
-        Form {
+        Group {
             switch pane {
-            case .general: general
-            case .integrations: integrations
-            case .advanced: advanced
-            case .about: about
+            case .general: Form { general }
+            case .integrations: Form { integrations }
+            case .password: PasswordPane(model: password)
+            case .advanced: Form { advanced }
+            case .about: Form { about }
             }
         }
         .formStyle(.grouped)

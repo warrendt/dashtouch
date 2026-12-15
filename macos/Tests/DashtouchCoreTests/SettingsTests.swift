@@ -42,11 +42,12 @@ final class PaneTests: XCTestCase {
     @MainActor func testToolbarPanesAndWindowSizingWithoutDisplayingWindow() async throws {
         _ = NSApplication.shared
         let store = StatusStore(fetch: { throw URLError(.notConnectedToInternet) })
-        let settings = SettingsWindow(store: store, version: .init(version: "1.0", build: "5"))
+        let settings = SettingsWindow(store: store, version: .init(version: "1.0", build: "5"),
+                                      password: PasswordFixture.model())
         let window = settings.window
         let tabs = try XCTUnwrap(window.contentViewController as? NSTabViewController)
         XCTAssertEqual(tabs.tabStyle, .toolbar)
-        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Integrations", "Advanced", "About"])
+        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Integrations", "Password", "Advanced", "About"])
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertFalse(window.styleMask.contains(.miniaturizable))
         var selection: SettingsPane?
@@ -62,7 +63,7 @@ final class PaneTests: XCTestCase {
             XCTAssertTrue((320...640).contains(pane.height))
             XCTAssertFalse(window.isVisible)
         }
-        tabs.selectedTabViewItemIndex = 2
+        tabs.selectedTabViewItemIndex = 3
         XCTAssertEqual(selection, .advanced)
         XCTAssertEqual(window.title, "Advanced")
         XCTAssertNil(store.polling)
@@ -71,7 +72,8 @@ final class PaneTests: XCTestCase {
 
     @MainActor func testRecheckAndRefreshShareOneReading() async throws {
         let store = StatusStore(fetch: { Fixtures.snapshot(gate: false) }, now: { Fixtures.time })
-        let pane = SettingsContent(pane: .integrations, store: store, version: .current)
+        let pane = SettingsContent(pane: .integrations, store: store, version: .current,
+                                   password: PasswordFixture.model())
         pane.store.refresh()
         let first = store.request
         store.refresh()
@@ -81,5 +83,32 @@ final class PaneTests: XCTestCase {
         XCTAssertEqual(pane.store.reading, store.reading)
         XCTAssertEqual(pane.store.reading.rows.last?.value, "Chunk checks unconfirmed")
         XCTAssertNil(store.polling)
+    }
+
+    @MainActor func testPasswordStartsOnlyOnSelectionAndClearsOnNavigationOrClose() async throws {
+        _ = NSApplication.shared
+        let store = StatusStore(fetch: { throw URLError(.notConnectedToInternet) })
+        let model = PasswordFixture.model()
+        let settings = SettingsWindow(store: store, version: .current, password: model)
+        XCTAssertNil(model.work)
+        settings.select(.password)
+        await model.work?.value
+        PasswordFixture.enter(model)
+        settings.select(.password)
+        XCTAssertTrue(model.canReview)
+        settings.select(.about)
+        XCTAssertTrue(model.isEmpty && !model.active)
+        settings.select(.password)
+        await model.work?.value
+        PasswordFixture.enter(model)
+        model.review()
+        XCTAssertNotNil(model.confirmation)
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: settings.window)
+        XCTAssertFalse(settings.window.isVisible)
+        XCTAssertTrue(model.isEmpty && !model.active && model.confirmation == nil)
+        settings.select(.password)
+        await model.work?.value
+        XCTAssertTrue(model.isEmpty && model.canEdit && model.result == nil)
+        settings.select(.general)
     }
 }

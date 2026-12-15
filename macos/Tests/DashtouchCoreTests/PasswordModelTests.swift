@@ -22,6 +22,28 @@ actor RecordingWriter: KeychainWriting {
     }
 
     func release() { continuation?.resume(); continuation = nil }
+
+    func waitForDispatch() async throws {
+        for _ in 0..<1000 {
+            if continuation != nil { return }
+            await Task.yield()
+        }
+        throw CancellationError()
+    }
+}
+
+private actor DelayedIdentity {
+    var pending: CheckedContinuation<BoardIdentity, Never>?
+
+    func check(_ expected: BoardAccount?) async -> BoardIdentity {
+        guard expected != nil else { return .success(PasswordFixture.board) }
+        return await withCheckedContinuation { pending = $0 }
+    }
+
+    func finish() {
+        pending?.resume(returning: .success(PasswordFixture.board))
+        pending = nil
+    }
 }
 
 enum PasswordFixture {
@@ -127,6 +149,89 @@ enum PasswordFixture {
         await model.work?.value
         PasswordFixture.enter(model)
         model.observe(.failure(.ambiguous))
+        XCTAssertTrue(model.isEmpty && !model.canEdit)
+        model.deactivate()
+    }
+
+    func testLateMatchingReadCannotWriteAfterCloseOrSharedRefreshFailure() async throws {
+        for close in [true, false] {
+            let resolver = DelayedIdentity()
+            let writer = RecordingWriter()
+            let model = PasswordModel(resolve: { await resolver.check($0) }, writer: writer, refresh: { XCTFail() })
+            let store = StatusStore(fetch: { throw URLError(.timedOut) })
+            store.onIdentity = { model.observe($0) }
+            model.activate()
+            await model.work?.value
+            PasswordFixture.enter(model)
+            model.review()
+            model.confirm()
+            let request = try XCTUnwrap(model.work)
+            for _ in 0..<1000 {
+                if await resolver.pending != nil { break }
+                await Task.yield()
+            }
+            guard await resolver.pending != nil else { return XCTFail("No revalidation") }
+            if close {
+                model.deactivate()
+                model.activate()
+                await model.work?.value
+            } else {
+                store.refresh()
+                await store.request?.value
+                XCTAssertEqual(model.identity, .failure(.unavailable))
+            }
+            await resolver.finish()
+            await request.value
+            let count = await writer.calls
+            XCTAssertEqual(count, 0)
+            XCTAssertTrue(model.isEmpty && model.result == nil && !model.saving)
+            model.deactivate()
+        }
+    }
+
+    func testReopenWaitsForNonCooperativeWriteAndDiscardsItsReceipt() async throws {
+        for outcome in [WriteOutcome.saved, .denied, .failed] {
+            let writer = RecordingWriter(outcome, suspend: true)
+            let model = PasswordModel(resolve: { _ in .success(PasswordFixture.board) }, writer: writer,
+                                      refresh: { XCTFail() })
+            model.activate()
+            await model.work?.value
+            PasswordFixture.enter(model)
+            model.review()
+            model.confirm()
+            let old = try XCTUnwrap(model.work)
+            try await writer.waitForDispatch()
+            XCTAssertTrue(Fixtures.card(Fixtures.snapshot()).showingSave(model.saving).refreshing)
+            model.deactivate()
+            model.activate()
+            PasswordFixture.enter(model)
+            model.review()
+            model.confirm()
+            XCTAssertTrue(model.isEmpty && model.saving && !model.canEdit)
+            await writer.release()
+            await old.value
+            await model.work?.value
+            let calls = await writer.calls
+            XCTAssertEqual(calls, 1)
+            XCTAssertTrue(model.isEmpty && model.canEdit && model.confirmation == nil && model.result == nil)
+            model.deactivate()
+        }
+    }
+
+    func testFailedPostWriteRefreshBlocksMoreWritesButKeepsReceipt() async {
+        let store = StatusStore(fetch: { throw URLError(.timedOut) })
+        let model = PasswordModel(resolve: { _ in .success(PasswordFixture.board) }, writer: RecordingWriter(),
+                                  refresh: { store.refresh() })
+        store.onIdentity = { model.observe($0) }
+        model.activate()
+        await model.work?.value
+        PasswordFixture.enter(model)
+        model.review()
+        model.confirm()
+        await model.work?.value
+        await store.request?.value
+        XCTAssertEqual(model.identity, .failure(.unavailable))
+        XCTAssertEqual(model.result, .saved)
         XCTAssertTrue(model.isEmpty && !model.canEdit)
         model.deactivate()
     }

@@ -4,6 +4,7 @@ import SwiftUI
 enum SettingsPane: String, CaseIterable {
     case general = "General"
     case integrations = "Integrations"
+    case password = "Password"
     case advanced = "Advanced"
     case about = "About"
 
@@ -11,6 +12,7 @@ enum SettingsPane: String, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .integrations: "puzzlepiece.extension"
+        case .password: "lock.fill"
         case .advanced: "slider.horizontal.3"
         case .about: "info.circle"
         }
@@ -20,6 +22,7 @@ enum SettingsPane: String, CaseIterable {
         switch self {
         case .general: UI.minHeight
         case .integrations: UI.minHeight + UI.xxxl + UI.xl
+        case .password: UI.passwordHeight
         case .advanced: UI.minHeight + UI.xxxl
         case .about: UI.minHeight
         }
@@ -56,16 +59,20 @@ enum SettingsPane: String, CaseIterable {
     }
 }
 
-@MainActor final class SettingsWindow: SettingsPresenting {
+@MainActor final class SettingsWindow: NSObject, SettingsPresenting, NSWindowDelegate {
     let window: NSWindow
-    private let tabs = ToolbarTabs()
+    private let tabs: ToolbarTabs
+    private let password: PasswordModel
     var onSelect: ((SettingsPane) -> Void)?
 
-    init(store: StatusStore, version: AppVersion) {
+    init(store: StatusStore, version: AppVersion, password: PasswordModel) {
+        self.password = password
+        let tabs = ToolbarTabs()
+        self.tabs = tabs
         tabs.tabStyle = .toolbar
         tabs.transitionOptions = []
         for pane in SettingsPane.allCases {
-            let view = SettingsContent(pane: pane, store: store, version: version)
+            let view = SettingsContent(pane: pane, store: store, version: version, password: password)
             let controller = NSHostingController(rootView: view)
             controller.title = pane.rawValue
             let tab = NSTabViewItem(viewController: controller)
@@ -74,6 +81,9 @@ enum SettingsPane: String, CaseIterable {
             tabs.addTabViewItem(tab)
         }
         window = NSWindow(contentViewController: tabs)
+        super.init()
+        window.delegate = self
+        window.isRestorable = false
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .preference
@@ -90,6 +100,7 @@ enum SettingsPane: String, CaseIterable {
     }
 
     private func apply(_ pane: SettingsPane) {
+        if pane == .password { password.activate() } else { endPasswordEditing() }
         window.title = pane.rawValue
         let size = NSSize(width: UI.settingsWidth, height: min(UI.maxHeight, max(UI.minHeight, pane.height)))
         let top = window.frame.maxY
@@ -97,6 +108,14 @@ enum SettingsPane: String, CaseIterable {
         window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
         onSelect?(pane)
     }
+
+    private func endPasswordEditing() {
+        guard password.active else { return }
+        password.deactivate()
+        window.endEditing(for: nil)
+    }
+
+    func windowWillClose(_ notification: Notification) { endPasswordEditing() }
 
     func present(_ pane: SettingsPane) {
         select(pane)

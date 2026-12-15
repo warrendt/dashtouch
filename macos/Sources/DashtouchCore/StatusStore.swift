@@ -17,6 +17,8 @@ final class StatusStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var tickRequest = false
     @ObservationIgnored private var stopped = false
+    // Shared reads can revoke a destination but never grant write authority.
+    @ObservationIgnored var onIdentity: ((BoardIdentity) -> Void)?
 
     init(fetch: @escaping @Sendable () async throws -> StatusSnapshot,
          now: @escaping @MainActor () -> Date = { Date() },
@@ -48,6 +50,7 @@ final class StatusStore {
                 self.lastSuccess = self.now()
             }
             self.failed = result == nil
+            self.onIdentity?(result?.identity ?? .failure(.unavailable))
             self.request = nil
             self.tickRequest = false
             self.isRefreshing = false
