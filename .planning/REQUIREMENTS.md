@@ -26,9 +26,9 @@
 
 ### Fingers
 
-- [ ] **FING-01**: The user sees the enrolled count and can enrol a free slot with first touch, lift, second touch, confirmed completion and recovery for full, failed, interrupted or timed-out attempts.
-- [ ] **FING-02**: The user can see named and unnamed occupied slots and assign or rename a label through the helper, with matching paused during editing and resumed on exit.
-- [ ] **FING-03**: A destructive confirmation identifies the finger to delete. The app verifies removal from the refreshed board index before reporting success.
+- [x] **FING-01**: The user sees the enrolled count and can enrol a free slot with first touch, lift, second touch, confirmed completion and recovery for full, failed, interrupted or timed-out attempts.
+- [x] **FING-02**: The user can see named and unnamed occupied slots and assign or rename a label through the helper, with matching paused during editing and resumed on exit.
+- [x] **FING-03**: A destructive confirmation identifies the finger to delete. The app verifies removal from the refreshed board index before reporting success.
 
 ### Login and delivery
 
@@ -56,9 +56,9 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 | TEST-01 | Phase 2 | Complete |
 | PASS-01 | Phase 3 | Complete |
 | PASS-02 | Phase 3 | Complete |
-| FING-01 | Phase 4 | Pending |
-| FING-02 | Phase 4 | Pending |
-| FING-03 | Phase 4 | Pending |
+| FING-01 | Phase 4 | Complete |
+| FING-02 | Phase 4 | Complete |
+| FING-03 | Phase 4 | Complete |
 | AUTO-01 | Phase 5 | Pending |
 | DIST-01 | Phase 6 | Pending |
 

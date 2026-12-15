@@ -1,12 +1,14 @@
 ---
 phase: "04"
 slug: finger-enrolment-and-names
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 ---
 
 # Phase 4 validation contract
+
+Complete within the fake-only scope. See the [verification record](04-VERIFICATION.md).
 
 Use the external Phase 4 `isolated.sh` runner, Swift XCTest, fake transport, deterministic clock and synthetic helper sequences only. Keep the test guard and unsigned Mach-O checks. The existing Python regression suite uses mocks and isolated test servers. Never run a live request, even to check cleanup.
 

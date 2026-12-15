@@ -9,7 +9,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 - [x] **Phase 1: Safety Gate** - Guard matches in the helper and recheck before each output step. [Verified in isolation](phases/01-safety-gate/01-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings. [Verified offscreen](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item. [Verified with mocks](phases/03-password-storage/03-VERIFICATION.md), 2026-12-15.
-- [ ] **Phase 4: Finger Enrolment and Names** - Enrol a free slot and name occupied slots through the helper.
+- [x] **Phase 4: Finger Enrolment and Names** - Enrol, name and delete through the helper. [Verified with fakes](phases/04-finger-enrolment-and-names/04-VERIFICATION.md), 2026-12-15.
 - [ ] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration.
 - [ ] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation.
 
@@ -72,10 +72,10 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   2. Full capacity, failure, interruption and timeout each show a recovery action without claiming success or silently repeating the request.
   3. Users see named and unnamed occupied slots, can assign or rename through the helper and see the refreshed name. Matching pauses during editing and resumes on exit, including cancellation or focus loss.
   4. Users must confirm deletion. A missing label is insufficient: only a refreshed index without the slot establishes removal.
-**Plans**: Two sequential plans. Audit before implementation.
+**Plans**: Two sequential plans completed after [independent audit](phases/04-finger-enrolment-and-names/04-PLAN-AUDIT.md).
 
-- [ ] [04-01](phases/04-finger-enrolment-and-names/04-01-PLAN.md) — Slot inventory, helper contract and operation lifecycle with fake verification.
-- [ ] [04-02](phases/04-finger-enrolment-and-names/04-02-PLAN.md) — Native Fingers settings, lifecycle cleanup, card count and offscreen verification.
+- [x] [04-01](phases/04-finger-enrolment-and-names/04-01-PLAN.md) — Slot inventory, helper contract and operation lifecycle with fake verification.
+- [x] [04-02](phases/04-finger-enrolment-and-names/04-02-PLAN.md) — Native Fingers settings, lifecycle cleanup, card count and offscreen verification.
 **UI hint**: yes
 
 ### Phase 5: Helper at Login
@@ -106,6 +106,6 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
 | 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
 | 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
-| 4. Finger Enrolment and Names | 0/2 | Planning | - |
+| 4. Finger Enrolment and Names | 2/2 | Complete, fake verified | 2026-12-15 |
 | 5. Helper at Login | 0/TBD | Not started | - |
 | 6. Distribution | 0/TBD | Not started | - |

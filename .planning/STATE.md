@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: executing
+status: paused
 progress:
   total_phases: 6
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 8
-  completed_plans: 6
-  percent: 50
+  completed_plans: 8
+  percent: 67
 ---
 
 # Project State
@@ -16,20 +16,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 4: finger enrolment, names and deletion.
+**Current focus:** Phase 4 verified. Phase 5 awaits authorisation.
 
 ## Current Position
 
 Phase: 4 of 6 (Finger Enrolment and Names)
-Plan: 0 of 2 complete in current phase
-Status: Independent plan review passed after amendments; implementation authorised.
-Last activity: 2026-12-15 — Confirmed supported finger routes, asynchronous board index and pause lifecycle.
+Plan: 2 of 2 complete in current phase
+Status: Unsigned local bundle and fake-only checks complete.
+Last activity: 2026-12-15 — 74 Swift tests, 272 helper tests and 78 offscreen renders passed verification.
 
-Phase progress: [█████░░░░░] 3/6 (50%)
+Phase progress: [███████░░░] 4/6 (67%)
 
 ## Performance Metrics
 
-Total plans completed: 6 across three phases.
+Total plans completed: 8 across four phases.
 
 ## Accumulated Context
 
@@ -41,7 +41,7 @@ Total plans completed: 6 across three phases.
 
 ### Pending Todos
 
-- Execute the approved finger workflows after audit; verify with fake HTTP and synthetic status sequences only.
+- Await separate authorisation for login autostart. No helper restart or hardware validation performed.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 6 across three phases.
 ## Session Continuity
 
 Last session: 2026-12-15
-Current position: Phase 4 planning.
-Resume file: .planning/phases/04-finger-enrolment-and-names/04-CONTEXT.md
+Stopped at: Phase 4 verified, before Phase 5.
+Resume file: .planning/ROADMAP.md
