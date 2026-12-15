@@ -29,6 +29,10 @@ subsequent chunk of at most two characters, and Return if enabled. The Mac
 rechecks secure input and the same foreground process. If a check fails,
 the board stops. If the helper goes away, the board stops waiting after
 half a second per check. A stopped match never resumes automatically.
+Lift your finger before the next attempt. Updated firmware rejects text
+outside printable ASCII before sending any keystrokes: the USB keyboard
+library can interpret high bytes as special keys. Keyboard layout still
+matters for punctuation.
 
 **Already sent keystrokes can't be taken back.** Focus can change between
 approval and delivery, including just before Return. A brief switch away

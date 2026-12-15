@@ -43,6 +43,18 @@ bool verify(const char* line, const uint8_t* nonce, const uint8_t* challenge, Ma
 enum class Result { Complete, Timeout, BadResponse, Stopped };
 enum class Read { Line, Timeout, Invalid };
 
+// The R503's GenImg confirmation 0x02 is an explicit lift. A delayed
+// response or sensor error isn't a lift, even after an interrupted match.
+struct TouchLatch {
+  bool waiting = false;
+  bool capture(int result) {
+    if (result == 0x02) waiting = false;
+    if (result != 0 || waiting) return false;
+    waiting = true;
+    return true;
+  }
+};
+
 struct Pause {
   bool active = false;
   uint32_t refreshed = 0;

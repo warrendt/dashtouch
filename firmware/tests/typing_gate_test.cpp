@@ -151,6 +151,12 @@ int main() {
         !state.active && !state.expire(start + 150001) && pause.output.empty(),
         "pause refresh across wrap expires once without replay");
   Fake fresh;
+  typing::TouchLatch latch;
+  bool once = latch.capture(0);
+  for (int poll = 0; poll < 100; ++poll) once &= !latch.capture(0);
+  check(once && !latch.capture(-1) && !latch.capture(0) && !latch.capture(3) &&
+        !latch.capture(0), "held finger and read errors cannot restart a stopped match");
+  check(!latch.capture(2) && latch.capture(0), "explicit lift rearms the next touch");
   fresh.text.assign(127, '~');
   check(typing::run(fresh, true) == Result::Complete && fresh.output == fresh.text + "\n" &&
         fresh.checks == 65 && fresh.wiped, "new match at maximum length");

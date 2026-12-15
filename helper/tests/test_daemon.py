@@ -213,7 +213,7 @@ def test_ring_status_and_recovery():
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("reset", ["TOUCH", "BOOT dashtouch v proto=1", "ENROLL_WAIT_FINGER_1", None])
+@pytest.mark.parametrize("reset", ["TOUCH", "NO_MATCH", "BOOT dashtouch v proto=1", "ENROLL_WAIT_FINGER_1", None])
 def test_abort_preserves_reason_until_reset(reset):
     d = pending()
     d._probe = lambda: (True, 55, "/Chat")

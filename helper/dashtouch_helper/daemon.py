@@ -238,13 +238,11 @@ class Daemon:
                 self._deny("stopped")
             elif line not in ("ERR helper_timeout", "ERR bad_response", "ERR sensor_unreachable"):
                 line = "ERR device"
-        elif line == "TOUCH" or line.startswith("ENROLL_"):
+        elif line in ("TOUCH", "NO_MATCH") or line.startswith("ENROLL_"):
             self._pending = None
             self.state.update(last_match=None, match_denial=None, enroll_stage="")
-        elif line in ("NO_MATCH", "TYPED") or line.startswith("BOOT "):
+        elif line == "TYPED" or line.startswith("BOOT "):
             self._pending = None
-            if line == "NO_MATCH":
-                self.state["last_match"] = None
         elif line.startswith(("TOUCH", "TYPED", "NO_MATCH", "PW", "CONTINUE", "STOP")):
             if self._pending:
                 self._deny("stopped")

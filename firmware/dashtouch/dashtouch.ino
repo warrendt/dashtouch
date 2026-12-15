@@ -22,6 +22,7 @@ static char s_cmdBuf[128];
 static size_t s_cmdUsed = 0;
 static bool s_discardLine = false;
 static uint32_t s_lastPoll = 0;
+static typing::TouchLatch s_touch;
 
 // ---------------------------------------------------------------- enroll
 static void doEnroll(uint16_t slot) {
@@ -266,12 +267,12 @@ void loop() {
   }
 
 #if DT_USE_WAKEUP_PIN
-  // Optional: skip the UART round-trip entirely until WAKEUP asserts.
-  if (digitalRead(DT_WAKEUP_PIN) != DT_WAKEUP_ACTIVE) return;
+  // Still poll for a lift once a touch has been consumed.
+  if (!s_touch.waiting && digitalRead(DT_WAKEUP_PIN) != DT_WAKEUP_ACTIVE) return;
 #endif
 
   // Silent poll: no LED change unless a finger is actually present.
-  if (Sensor.genImg() != 0) return;
+  if (!s_touch.capture(Sensor.genImg())) return;
 
   ledSet(DT_LED_READING);
   if (Sensor.img2Tz(1) != 0) {
@@ -282,7 +283,7 @@ void loop() {
   uint16_t slot = 0, score = 0;
   if (Sensor.search(&slot, &score) == 0 && score > 0) {
     handleMatch(slot, score);
-    pollSerialCommands(); // acknowledge a queued pause before the finger-lift wait
+    pollSerialCommands(); // acknowledge a queued pause
   } else {
     Serial.println("NO_MATCH");
     Serial.flush();
@@ -291,7 +292,4 @@ void loop() {
     ledSet(DT_LED_IDLE);
   }
 
-  // Don't re-fire while the finger is still down.
-  uint32_t lifted = millis() + 5000;
-  while (millis() < lifted && Sensor.genImg() == 0) delay(100);
 }
