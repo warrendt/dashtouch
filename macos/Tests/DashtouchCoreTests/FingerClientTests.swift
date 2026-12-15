@@ -49,9 +49,25 @@ final class FingerClientTests: XCTestCase {
 
     func testUnknownIndexAndAmbiguity() throws {
         for extra in [#""cap":"2""#, #""slots_used":null"#, #""slots_used":[1,201]"#, #""slots_used":[0]"#,
-                      #""slots_used":["1"]"#, #""slots_used":[true]"#, #""slots_used":[1.5]"#,
+                      #""slots_used":["1"]"#, #""slots_used":[true]"#, #""slots_used":[1.5]"#, #""slots_used":[1.0]"#,
                       #""slots_used":[],"slots_\u0075sed":[1]"#, #""slots_used":[],"paused":true"#] {
             XCTAssertTrue(try StatusClient.decode(reading(extra)).fingers == nil)
+        }
+    }
+
+    func testExactStages() {
+        let cases: [(String, FingerStage)] = [("", .idle), ("ENROLL_WAIT_FINGER_1", .place),
+            ("ENROLL_REMOVE_FINGER", .lift), ("ENROLL_WAIT_FINGER_2", .second), ("ENROLL_FAIL", .failed),
+            ("DELETE_OK 200", .deleted(200)), ("DELETE_FAIL 2", .deleteFailed(2)),
+            ("ENROLL_OK 01", .unknown), ("DELETE_OK 1 ", .unknown), ("DELETE_OK 201", .unknown)]
+        for (raw, expected) in cases { XCTAssertTrue(FingerStage(raw) == expected) }
+    }
+
+    func testRejectsInvalidAuthorization() async {
+        for (code, body) in [(302, #"{"token":"fixture"}"#), (403, "{}"), (200, #"{"token":""}"#),
+                             (200, #"{"token":"a\nb"}"#), (200, #"{"token":"a","token":"b"}"#)] {
+            let client = StatusClient(readLink: { nil }, transport: { _ in (Data(body.utf8), code) })
+            do { _ = try await client.beginFingerSession(port: 3274); XCTFail() } catch {}
         }
     }
 

@@ -1,0 +1,142 @@
+import Foundation
+
+struct FingerSlot: Identifiable, Equatable, Sendable {
+    let id: Int
+    let label: String?
+}
+
+enum FingerStage: Equatable, Sendable {
+    case idle, place, lift, second, enrolled(Int), failed, deleted(Int), deleteFailed(Int), unknown
+
+    init(_ raw: String?) {
+        switch raw {
+        case "": self = .idle
+        case "ENROLL_WAIT_FINGER_1": self = .place
+        case "ENROLL_REMOVE_FINGER": self = .lift
+        case "ENROLL_WAIT_FINGER_2": self = .second
+        case "ENROLL_FAIL": self = .failed
+        default:
+            let parts = raw?.split(separator: " ", omittingEmptySubsequences: false) ?? []
+            guard parts.count == 2, let id = Int(parts[1]), (1...200).contains(id),
+                  parts[1] == String(id) else { self = .unknown; return }
+            switch parts[0] {
+            case "ENROLL_OK": self = .enrolled(id)
+            case "DELETE_OK": self = .deleted(id)
+            case "DELETE_FAIL": self = .deleteFailed(id)
+            default: self = .unknown
+            }
+        }
+    }
+}
+
+struct FingerInventory: Equatable, Sendable {
+    let slots: [FingerSlot]
+    let capacity: Int?
+    let sequence: Int?
+    let stage: FingerStage
+
+    var freeSlot: Int? {
+        guard let capacity, capacity > 0 else { return nil }
+        let used = Set(slots.map(\.id))
+        return (1...min(capacity, 200)).first { !used.contains($0) }
+    }
+}
+
+extension FingerInventory: Decodable {
+    private enum Keys: String, CodingKey { case slots_used, slots, cap, event_seq, enroll_stage }
+    private struct Entry: Decodable {
+        let label: String?
+        private enum Key: CodingKey { case label }
+
+        init(from decoder: Decoder) throws {
+            let raw = (try? decoder.singleValueContainer().decode(String.self))
+                ?? (try? decoder.container(keyedBy: Key.self).decode(String.self, forKey: .label))
+            label = raw?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? raw : nil
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        let used = try fields.decode([Int].self, forKey: .slots_used)
+        guard used.allSatisfy((1...200).contains) else { throw BoardProblem.unavailable }
+        let entries = try? fields.decode([String: Entry].self, forKey: .slots)
+        slots = Set(used).sorted().map { FingerSlot(id: $0, label: entries?[String($0)]?.label) }
+        if let raw = try? fields.decode(String.self, forKey: .cap),
+           raw.utf8.allSatisfy({ (48...57).contains($0) }), let n = Int(raw), n > 0 {
+            capacity = min(n, 200)
+        } else { capacity = nil }
+        let seq = try? fields.decode(Int.self, forKey: .event_seq)
+        sequence = seq.flatMap { $0 >= 0 ? $0 : nil }
+        stage = FingerStage(try? fields.decode(String.self, forKey: .enroll_stage))
+    }
+}
+
+enum FingerCommand: Equatable, Sendable {
+    case enrol(Int), delete(Int), label(Int, String), pause(Bool)
+
+    fileprivate func payload() throws -> (String, Data) {
+        let path: String
+        let body: [String: Any]
+        switch self {
+        case .enrol(let id) where (1...200).contains(id):
+            path = "enroll"; body = ["slot": id, "label": ""]
+        case .delete(let id) where (1...200).contains(id):
+            path = "delete"; body = ["slot": id]
+        case .label(let id, let label) where (1...200).contains(id):
+            guard (1...64).contains(label.unicodeScalars.count),
+                  label == label.trimmingCharacters(in: .whitespacesAndNewlines),
+                  label.rangeOfCharacter(from: .controlCharacters) == nil else { throw BoardProblem.unsupported }
+            path = "label"; body = ["slot": id, "label": label]
+        case .pause(let paused):
+            path = "pause"; body = ["paused": paused]
+        default: throw BoardProblem.unsupported
+        }
+        return (path, try JSONSerialization.data(withJSONObject: body))
+    }
+}
+
+protocol FingerSession: Sendable {
+    func status() async throws -> StatusSnapshot
+    func send(_ command: FingerCommand) async throws
+}
+
+extension StatusClient {
+    func beginFingerSession(port: Int) async throws -> any FingerSession {
+        struct Authorization: Decodable { let token: String }
+        guard try await discoveredPort() == port else { throw BoardProblem.changed }
+        try Task.checkCancellation()
+        let request = try Self.request(port: port, path: "token")
+        guard let (data, code) = try? await transport(request), code == 200,
+              let auth = try? JSONDecoder().decode(Authorization.self, from: data),
+              (try? Self.conflictingKeys(data).contains("token")) == false,
+              !auth.token.isEmpty, auth.token.utf8.allSatisfy({ (33...126).contains($0) })
+        else { throw BoardProblem.unavailable }
+        return OperationSession(client: self, port: port, token: auth.token)
+    }
+}
+
+private struct OperationSession: FingerSession {
+    let client: StatusClient
+    let port: Int
+    let token: String
+
+    func status() async throws -> StatusSnapshot {
+        guard let snapshot = try? await client.fetch(port: port) else { throw BoardProblem.unavailable }
+        return snapshot
+    }
+
+    func send(_ command: FingerCommand) async throws {
+        struct Receipt: Decodable { let ok: Bool }
+        let (path, body) = try command.payload()
+        var request = try StatusClient.request(port: port, path: path)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-DT-Token")
+        try Task.checkCancellation()
+        guard let (data, code) = try? await client.transport(request), code == 202,
+              (try? JSONDecoder().decode(Receipt.self, from: data).ok) == true,
+              (try? StatusClient.conflictingKeys(data).contains("ok")) == false
+        else { throw BoardProblem.unavailable }
+    }
+}

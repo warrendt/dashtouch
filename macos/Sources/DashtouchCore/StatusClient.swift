@@ -28,6 +28,8 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     let sensorState: String?
     var boardSerial: BoardAccount?
     var identityProblem: BoardProblem?
+    var fingers: FingerInventory?
+    var originPort: Int?
 
     var identity: BoardIdentity {
         if portProblem || identityProblem == .ambiguous { return .failure(.ambiguous) }
@@ -77,6 +79,7 @@ extension StatusSnapshot {
         let health = try fields.decodeIfPresent([Health].self, forKey: .health) ?? []
         let sensors = health.filter { $0.id == "sensor" }
         sensorState = sensors.count > 1 ? "unknown" : sensors.first?.reading
+        fingers = try? FingerInventory(from: decoder)
         if fields.contains(.boardSerial), try !fields.decodeNil(forKey: .boardSerial) {
             let serial = try? fields.decode(String.self, forKey: .boardSerial)
             boardSerial = serial.flatMap(BoardAccount.init)
@@ -96,18 +99,25 @@ struct StatusClient: Sendable {
 
     static func decode(_ data: Data) throws -> StatusSnapshot {
         var status = try JSONDecoder().decode(StatusSnapshot.self, from: data)
-        if try hasAmbiguousIdentity(data) {
+        let conflicts = try conflictingKeys(data)
+        if !conflicts.isDisjoint(with: ["board_serial", "connected", "port_problem"]) {
             status.boardSerial = nil
             status.identityProblem = .ambiguous
+        }
+        if status.identityProblem == .ambiguous || !conflicts.isDisjoint(with:
+            ["slots_used", "slots", "cap", "event_seq", "enroll_stage", "paused"]) {
+            status.fingers = nil
         }
         return status
     }
 
     // JSONDecoder can collapse duplicate object keys. Walk only the top-level
     // key tokens of the already validated UTF-8 payload, never nested labels.
-    private static func hasAmbiguousIdentity(_ data: Data) throws -> Bool {
-        guard !data.contains(0) else { return true } // reject UTF-16/32 for identity
+    static func conflictingKeys(_ data: Data) throws -> Set<String> {
+        guard !data.contains(0) else { return ["board_serial", "token", "ok"] }
         var seen = Set<String>()
+        var conflicts = Set<String>()
+        var key = ""
         var depth = 0
         var start: Int?
         var escaped = false
@@ -120,9 +130,8 @@ struct StatusClient: Sendable {
                 guard byte == 34 else { continue }
                 start = nil
                 if depth == 1 && keyExpected {
-                    let key = try JSONDecoder().decode(String.self, from: data[opening...index])
-                    if ["board_serial", "connected", "port_problem"].contains(key),
-                       !seen.insert(key).inserted { return true }
+                    key = try JSONDecoder().decode(String.self, from: data[opening...index])
+                    if !seen.insert(key).inserted { conflicts.insert(key) }
                     keyExpected = false
                 }
             } else {
@@ -131,11 +140,14 @@ struct StatusClient: Sendable {
                 case 123, 91: depth += 1; keyExpected = depth == 1 // { or [
                 case 125, 93: depth -= 1 // } or ]
                 case 44: keyExpected = depth == 1 // comma
+                case 46, 69, 101: // JSONDecoder accepts integral floats as Int
+                    if (key == "slots_used" || key == "event_seq"), index > data.startIndex,
+                       (48...57).contains(data[index - 1]) { conflicts.insert(key) }
                 default: break
                 }
             }
         }
-        return false
+        return conflicts
     }
 
     // An independent status request, never a cached or coalesced menu reading.
@@ -148,17 +160,29 @@ struct StatusClient: Sendable {
     }
 
     func fetch() async throws -> StatusSnapshot {
-        let port = try await readLink().map(Self.validatedPort) ?? 3274
+        try await fetch(port: discoveredPort())
+    }
+
+    func discoveredPort() async throws -> Int {
+        try await readLink().map(Self.validatedPort) ?? 3274
+    }
+
+    static func request(port: Int, path: String) throws -> URLRequest {
+        guard (1...65535).contains(port) else { throw URLError(.badURL) }
         var components = URLComponents()
         components.scheme = "http"
         components.host = "127.0.0.1"
         components.port = port
-        components.path = "/api/status"
+        components.path = "/api/" + path
         guard let url = components.url else { throw URLError(.badURL) }
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
-        let (body, status) = try await transport(request)
-        guard status == 200 else { throw URLError(.badServerResponse) }
-        return try Self.decode(body)
+        return URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
+    }
+
+    func fetch(port: Int) async throws -> StatusSnapshot {
+        let (body, status) = try await transport(Self.request(port: port, path: "status"))
+        guard status == 200, var snapshot = try? Self.decode(body) else { throw URLError(.badServerResponse) }
+        snapshot.originPort = port
+        return snapshot
     }
 
     private static func validatedPort(_ link: String) throws -> Int {
