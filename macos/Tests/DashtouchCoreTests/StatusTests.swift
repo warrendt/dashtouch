@@ -12,6 +12,49 @@ private actor Links {
 
 @MainActor
 final class StatusTests: XCTestCase {
+    func testIdentityUsesEffectiveSerialAndIndependentBodylessRead() async throws {
+        let links = Links()
+        let board = try XCTUnwrap(BoardAccount("Mixed-board_07.A"))
+        let client = StatusClient(readLink: { nil }, transport: { request in
+            await links.record(request.url?.absoluteString)
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertTrue(request.allHTTPHeaderFields?.isEmpty ?? true)
+            let json = basic.dropLast() + #","board_serial":"Mixed-board_07.A"}"#
+            return (Data(json.utf8), 200)
+        })
+        let first = await client.resolve()
+        let second = await client.resolve(expected: board)
+        XCTAssertEqual(first, .success(board))
+        XCTAssertEqual(second, first)
+        let other = try XCTUnwrap(BoardAccount("mixed-board_07.A"))
+        let changed = await client.resolve(expected: other)
+        XCTAssertEqual(changed, .failure(.changed))
+        let requests = await links.requested
+        XCTAssertEqual(requests, Array(repeating: "http://127.0.0.1:3274/api/status", count: 3))
+    }
+
+    func testMissingAmbiguousAndMalformedAccountsDoNotGrantAuthority() throws {
+        func identity(_ extra: String) throws -> BoardIdentity {
+            try StatusClient.decode(Data((basic.dropLast() + "," + extra + "}").utf8)).identity
+        }
+        let board = try XCTUnwrap(BoardAccount("Board 1"))
+        let key = #""board_serial":"Board 1""#
+        XCTAssertEqual(try identity(key + #", "slots":{"1":{"board_serial":"Other"}}"#), .success(board))
+        XCTAssertEqual(try identity(key + #", "port_problem":"multiple""#), .failure(.ambiguous))
+        for extra in [key, #""board_serial":"Other""#, #""board_\u0073erial":"Other""#,
+                      #""connected":false"#, #""port_problem":null,"port_problem":"two""#] {
+            XCTAssertEqual(try identity(key + "," + extra), .failure(.ambiguous))
+        }
+        for raw in ["null", "false", "42", "[]", #"["a","b"]"#, #""""#, #"" X""#, #""X ""#,
+                    #""X\nY""#, #""A\u202eB""#, "\"" + String(repeating: "a", count: 65) + "\""] {
+            guard case .failure = try identity("\"board_serial\":" + raw) else { return XCTFail("Unexpected identity") }
+        }
+        XCTAssertEqual(try StatusClient.decode(Data(basic.utf8)).identity, .failure(.missing))
+        let offline = basic.replacingOccurrences(of: "true", with: "false").dropLast() + "," + key + "}"
+        XCTAssertEqual(try StatusClient.decode(Data(offline.utf8)).identity, .failure(.disconnected))
+    }
+
     func testReadsPublishedPortEveryAttemptAndOnlyDefaultsForAbsence() async throws {
         let links = Links()
         let client = StatusClient(readLink: { await links.next() }, transport: { request in

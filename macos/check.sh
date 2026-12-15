@@ -29,7 +29,7 @@ output_file() {
     fi
 }
 tests() {
-    if grep -En 'StatusClient\.live\(|UserDefaults\.standard|NSStatusBar\.system|URLSession\.shared|NSApp\.activate\(' Tests/*/*.swift; then
+    if grep -rEl '(StatusClient|KeychainWriter)\.live|(^|[^[:alnum:]_])Sec(Item|Keychain)[A-Z]|/usr/bin/security|UserDefaults\.standard|NSStatusBar\.system|URLSession\.shared|NSApp\.activate\(' Tests; then
         echo 'A test refers to a live adapter.' >&2; exit 1
     fi
     log="$out/logs/$1.txt"
@@ -104,7 +104,7 @@ bundle() {
     rmdir "$DASHTOUCH_EVIDENCE"
 }
 case ${1:-all} in
-    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests) tests "${1:-all}" ;;
+    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests) tests "${1:-all}" ;;
     bundle) bundle ;;
     *) echo 'Expected all, bundle or an XCTest class name.' >&2; exit 2 ;;
 esac

@@ -1,6 +1,22 @@
 import Darwin
 import Foundation
 
+struct BoardAccount: Sendable, Hashable {
+    let serial: String
+
+    init?(_ serial: String) {
+        guard (1...64).contains(serial.utf8.count), !serial.hasPrefix(" "), !serial.hasSuffix(" "),
+              serial.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+        self.serial = serial
+    }
+}
+
+enum BoardProblem: Error, Equatable {
+    case unavailable, disconnected, ambiguous, missing, unsupported, changed, expired
+}
+
+typealias BoardIdentity = Result<BoardAccount, BoardProblem>
+
 struct StatusSnapshot: Decodable, Sendable, Equatable {
     let connected: Bool
     let portProblem: Bool
@@ -10,6 +26,16 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     let gate: Bool
     let denial: String?
     let sensorState: String?
+    var boardSerial: BoardAccount?
+    var identityProblem: BoardProblem?
+
+    var identity: BoardIdentity {
+        if portProblem || identityProblem == .ambiguous { return .failure(.ambiguous) }
+        guard connected else { return .failure(.disconnected) }
+        if let identityProblem { return .failure(identityProblem) }
+        guard let boardSerial else { return .failure(.missing) }
+        return .success(boardSerial)
+    }
 }
 
 extension StatusSnapshot {
@@ -32,6 +58,7 @@ extension StatusSnapshot {
         case portProblem = "port_problem"
         case rebootRequired = "fp_swap_reboot_required"
         case denial = "match_denial"
+        case boardSerial = "board_serial"
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +77,11 @@ extension StatusSnapshot {
         let health = try fields.decodeIfPresent([Health].self, forKey: .health) ?? []
         let sensors = health.filter { $0.id == "sensor" }
         sensorState = sensors.count > 1 ? "unknown" : sensors.first?.reading
+        if fields.contains(.boardSerial), try !fields.decodeNil(forKey: .boardSerial) {
+            let serial = try? fields.decode(String.self, forKey: .boardSerial)
+            boardSerial = serial.flatMap(BoardAccount.init)
+            if boardSerial == nil { identityProblem = .unsupported }
+        }
     }
 }
 
@@ -63,7 +95,56 @@ struct StatusClient: Sendable {
     }
 
     static func decode(_ data: Data) throws -> StatusSnapshot {
-        try JSONDecoder().decode(StatusSnapshot.self, from: data)
+        var status = try JSONDecoder().decode(StatusSnapshot.self, from: data)
+        if try hasAmbiguousIdentity(data) {
+            status.boardSerial = nil
+            status.identityProblem = .ambiguous
+        }
+        return status
+    }
+
+    // JSONDecoder can collapse duplicate object keys. Walk only the top-level
+    // key tokens of the already validated UTF-8 payload, never nested labels.
+    private static func hasAmbiguousIdentity(_ data: Data) throws -> Bool {
+        guard !data.contains(0) else { return true } // reject UTF-16/32 for identity
+        var seen = Set<String>()
+        var depth = 0
+        var start: Int?
+        var escaped = false
+        var keyExpected = false
+        for index in data.indices {
+            let byte = data[index]
+            if let opening = start {
+                if escaped { escaped = false; continue }
+                if byte == 92 { escaped = true; continue } // backslash
+                guard byte == 34 else { continue }
+                start = nil
+                if depth == 1 && keyExpected {
+                    let key = try JSONDecoder().decode(String.self, from: data[opening...index])
+                    if ["board_serial", "connected", "port_problem"].contains(key),
+                       !seen.insert(key).inserted { return true }
+                    keyExpected = false
+                }
+            } else {
+                switch byte {
+                case 34: start = index
+                case 123, 91: depth += 1; keyExpected = depth == 1 // { or [
+                case 125, 93: depth -= 1 // } or ]
+                case 44: keyExpected = depth == 1 // comma
+                default: break
+                }
+            }
+        }
+        return false
+    }
+
+    // An independent status request, never a cached or coalesced menu reading.
+    func resolve(expected: BoardAccount? = nil) async -> BoardIdentity {
+        guard let status = try? await fetch() else { return .failure(.unavailable) }
+        if let expected, case .success(let current) = status.identity, current != expected {
+            return .failure(.changed)
+        }
+        return status.identity
     }
 
     func fetch() async throws -> StatusSnapshot {

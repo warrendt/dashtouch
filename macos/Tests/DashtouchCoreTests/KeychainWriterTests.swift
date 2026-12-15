@@ -78,6 +78,25 @@ final class KeychainWriterTests: XCTestCase {
         await check(FakeDriver(), .saved, [.resolve, .update])
     }
 
+    func testOnlyRevalidatedAccountReachesScopedUpdate() async throws {
+        let reads = Mutex(0)
+        let client = StatusClient(readLink: { nil }, transport: { request in
+            reads.withLock { $0 += 1 }
+            XCTAssertTrue(request.httpMethod == "GET" && request.url?.path == "/api/status")
+            XCTAssertNil(request.httpBody)
+            XCTAssertTrue(request.allHTTPHeaderFields?.isEmpty ?? true)
+            let status = #"{"board_serial":"Mock:Ab-c/7","connected":true,"sensor":"ok","paused":false,"fp_swap_reboot_required":false}"#
+            return (Data(status.utf8), 200)
+        })
+        let account = try await client.resolve().get()
+        let confirmed = try await client.resolve(expected: account).get()
+        let driver = FakeDriver()
+        let result = await KeychainWriter(driver: driver).write(entry, for: confirmed)
+        XCTAssertEqual(result, .saved)
+        XCTAssertEqual(reads.withLock { $0 }, 2)
+        XCTAssertEqual(driver.calls, [.resolve, .update])
+    }
+
     func testCreateOnlyAfterMiss() async {
         await check(FakeDriver([.update: errSecItemNotFound]), .saved, [.resolve, .update, .add])
     }
