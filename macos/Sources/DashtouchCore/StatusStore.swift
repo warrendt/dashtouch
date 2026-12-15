@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class StatusStore {
+    static let pollSeconds = 5
     private(set) var snapshot: StatusSnapshot?
     private(set) var lastSuccess: Date?
     private(set) var isRefreshing = false
@@ -28,7 +29,13 @@ final class StatusStore {
     func refresh() { startRequest(fromTick: false) }
 
     private func startRequest(fromTick: Bool) {
-        guard !stopped, request == nil else { return }
+        guard !stopped else { return }
+        if request != nil {
+            // A manual refresh can join a tick just before a menu command
+            // closes the menu. That read now belongs to both surfaces.
+            if !fromTick { tickRequest = false }
+            return
+        }
         tickRequest = fromTick
         isRefreshing = true
         request = Task { [weak self, fetch, generation] in
@@ -42,6 +49,7 @@ final class StatusStore {
             }
             self.failed = result == nil
             self.request = nil
+            self.tickRequest = false
             self.isRefreshing = false
         }
     }
@@ -58,7 +66,7 @@ final class StatusStore {
         refresh()
         polling = Task { [weak self, wait] in
             while !Task.isCancelled {
-                do { try await wait(.seconds(5)) } catch { return }
+                do { try await wait(.seconds(Self.pollSeconds)) } catch { return }
                 guard !Task.isCancelled, let self else { return }
                 self.startRequest(fromTick: true)
             }

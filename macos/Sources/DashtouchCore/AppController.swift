@@ -4,6 +4,10 @@ import Observation
 @MainActor public final class AppController: NSObject, NSApplicationDelegate {
     private let store: StatusStore
     private var item: NSStatusItem?
+    private lazy var settings = SettingsController(
+        activate: { NSApp.activate() },
+        makeWindow: { [store] in SettingsWindow(store: store, version: .current) }
+    )
     private lazy var statusMenu = StatusMenu(
         read: { [store] in store.reading },
         visibility: { [store] in store.setMenuOpen($0) },
@@ -24,6 +28,7 @@ import Observation
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.item = item
         item.menu = statusMenu.menu
+        NSApp.mainMenu = statusMenu.applicationMenu()
         observeStatus()
         store.refresh()
     }
@@ -45,6 +50,8 @@ import Observation
     private func perform(_ command: MenuCommand) {
         switch command {
         case .refresh: store.refresh()
+        case .settings: settings.open()
+        case .about: settings.open(.about)
         case .quit:
             store.stop()
             NSApp.terminate(nil)

@@ -148,4 +148,24 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(store.snapshot, snapshot(true))
         XCTAssertNil(store.polling)
     }
+
+    func testExplicitRecheckJoiningATickSurvivesMenuClose() async throws {
+        let clock = RefreshHarness()
+        let store = clock.makeStore()
+        store.setMenuOpen(true)
+        try await clock.pending(1, ticks: 1)
+        clock.requests.removeFirst().resume(returning: snapshot(false))
+        await store.request?.value
+        clock.ticks.removeFirst().resume()
+        try await clock.pending(1, ticks: 1)
+        let tick = try XCTUnwrap(store.request)
+        store.refresh()
+        store.setMenuOpen(false)
+        clock.ticks.removeFirst().resume()
+        clock.requests.removeFirst().resume(returning: snapshot(true))
+        await tick.value
+        XCTAssertFalse(tick.isCancelled)
+        XCTAssertEqual(store.snapshot?.connected, true)
+        XCTAssertNil(store.polling)
+    }
 }

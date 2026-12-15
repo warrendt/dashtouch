@@ -15,6 +15,9 @@ final class MenuTests: XCTestCase {
         menu.menuNeedsUpdate(menu.menu)
         menu.menuWillOpen(menu.menu)
         let hosted = menu.menu.items.compactMap(\.view)
+        XCTAssertEqual(menu.menu.items.map { $0.view != nil ? "card" : $0.isSeparatorItem ? "-" : $0.title },
+                       ["card", "-", "Refresh", "Settings…", "About Dashtouch", "-", "Quit Dashtouch"])
+        XCTAssertEqual(menu.menu.items.map(\.keyEquivalent), ["", "", "r", ",", "", "", "q"])
         XCTAssertEqual(hosted.count, 1)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(hosted.first).frame.width, 310)
         let card = try XCTUnwrap(menu.menu.items.first?.view as? NSHostingView<StatusCard>)
@@ -29,6 +32,24 @@ final class MenuTests: XCTestCase {
 
     func testIconStatesHaveDifferentShapes() {
         XCTAssertEqual(Set(BarState.allCases.map(\.symbol)).count, 4)
+    }
+
+    @MainActor func testLiveCardResizesWithoutReplacingTheTrackingMenu() async throws {
+        _ = NSApplication.shared
+        var reading = CardReading.checking
+        let menu = StatusMenu(read: { reading }, visibility: { _ in }, perform: { _ in }, copy: { _ in })
+        menu.menuNeedsUpdate(menu.menu)
+        let host = try XCTUnwrap(menu.menu.items.first?.view as? NSHostingView<StatusCard>)
+        let commands = menu.menu.items
+        let initial = host.frame.height
+        reading = Fixtures.card(Fixtures.snapshot(), failed: true)
+        menu.updateCard()
+        XCTAssertEqual(host.rootView.reading, reading)
+        XCTAssertGreaterThan(host.frame.height, initial)
+        XCTAssertEqual(menu.menu.items, commands)
+        for state in BarState.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil))
+        }
     }
 
     func testSensorPrecedence() {
@@ -67,7 +88,7 @@ final class MenuTests: XCTestCase {
 }
 
 enum Fixtures {
-    static let time = Date(timeIntervalSince1970: 1_800_000_000)
+    static let time = Date(timeIntervalSince1970: 1_797_345_000)
 
     static func snapshot(connected: Bool = true, ambiguous: Bool = false, sensor: String = "ok",
                          paused: Bool = false, reboot: Bool = false, gate: Bool = true,
