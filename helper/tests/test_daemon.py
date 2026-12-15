@@ -165,11 +165,7 @@ def test_send_command_redacts_pw_payload():
     d = make_daemon()
     d.send_command("PW abc123")
     host_events = [e for e in d.events if e["dir"] == "host"]
-    assert len(host_events) == 1
-    # Fixed placeholder, no byte count — the ciphertext length otherwise
-    # discloses the password's length.
-    assert host_events[0]["text"] == "PW <one-time encrypted password>"
-    assert "abc123" not in host_events[0]["text"]
+    assert not host_events and not d._ser.written
 
 
 def test_index_ok_parses_bitmap_into_slots_used():

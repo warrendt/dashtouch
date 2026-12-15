@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from . import keychain, protocol, serial_link
+from . import keychain, protocol, safety_gate, serial_link
 from . import webui
 
 DEFAULT_SERIAL = "68EE8F6E7390"
@@ -31,6 +31,10 @@ class Daemon:
         self.pairing_key = None
         self._password = None
         self._creds_loaded_at = 0.0
+        self._credentials_lock = threading.Lock()
+        self._probe = safety_gate.native_probe
+        self._clock = time.monotonic
+        self._pause_requested = False
         # Tolerant: a fresh checkout (or a setup that never finished) has
         # nothing in the Keychain yet. Run anyway — health() surfaces the
         # gap instead of the process refusing to start.
@@ -49,7 +53,7 @@ class Daemon:
         self.state = {"connected": False, "last_line": "", "sensor": "unknown",
                       "fw": "unknown", "enroll_stage": "", "cap": "",
                       "slots_used": [], "event_seq": 0, "hmac_failures": 0,
-                      "last_match": None,
+                      "last_match": None, "match_denial": None,
                       # None until a SETTINGS_OK reply is seen — the page
                       # renders "reading…" (or, if it never arrives, an
                       # old-firmware notice) rather than assuming a value.
@@ -78,6 +82,8 @@ class Daemon:
         polling logic remains simple."""
         self._last_counter = 0
         self.state["connected"] = True
+        self.state.update(paused=False, last_match=None, match_denial=None)
+        self._pause_requested = False
         # A stale pause (page reload mid-naming, or this helper itself
         # restarting) must never survive a reconnect — clear it before
         # anything else so the sensor is guaranteed live again.
@@ -107,6 +113,10 @@ class Daemon:
         rather than silently trusting a stale cached secret. Returns
         True if both values are available after the call.
         """
+        with self._credentials_lock:
+            return self._refresh_locked()
+
+    def _refresh_locked(self):
         now = time.time()
         if self._creds_loaded_at and now - self._creds_loaded_at < self._CREDENTIAL_TTL:
             return self.pairing_key is not None and self._password is not None
@@ -118,6 +128,43 @@ class Daemon:
             self._password = None
         self._creds_loaded_at = now
         return self.pairing_key is not None and self._password is not None
+
+    def _deny(self, reason):
+        self.state.update(last_match=None, match_denial=reason)
+        self.log_event("helper", f"Typing blocked: {reason}")
+
+    def _paused(self):
+        return self._pause_requested or self.state["paused"]
+
+    def _match(self, line):
+        # health() can refresh concurrently. Verify and encrypt with one snapshot.
+        with self._credentials_lock:
+            if not self._refresh_locked():
+                self.log_event("helper", "Mac-side setup is incomplete — run ./setup")
+                return
+            key, password = self.pairing_key, self._password
+        try:
+            ev = protocol.verify_ev(key, line, self._last_counter)
+        except protocol.ProtocolError as exc:
+            if exc.code == "hmac":
+                self.state["hmac_failures"] += 1
+                self.log_event("helper", "Pairing check failed")
+            return
+        self._last_counter = ev.counter
+        self.state.update(last_match=None, match_denial=None)
+        if self._paused():
+            return self._deny("paused")
+        identity, reason = safety_gate.sample(self._probe)
+        if reason or self._paused():
+            return self._deny(reason or "paused")
+        reply = protocol.encrypt_password(key, ev.nonce, password)
+        _, reason = safety_gate.sample(self._probe, identity)
+        with self._write_lock:
+            if reason or self._paused():
+                return self._deny(reason or "paused")
+            if not self._write_locked(reply):
+                return self._deny("stopped")
+            self.state["last_match"] = {"slot": ev.slot, "score": ev.score}
 
     # -- pure logic (unit-tested) ------------------------------------
     def handle_line(self, line: str) -> None:
@@ -145,35 +192,7 @@ class Daemon:
             print(f"device: {line}")
             self.log_event("device", line)
         elif line.startswith("EV "):
-            # Nonce/counter/hmac aren't secrets without the pairing key.
-            self.log_event("device", line)
-            if not self._refresh_credentials():
-                # Setup never finished on this Mac, or a Keychain read just
-                # failed. Don't even try to verify — the device's own
-                # yellow-ring timeout is the designed symptom.
-                msg = "match arrived, but Mac-side setup is incomplete — run ./setup"
-                print(msg, file=sys.stderr)
-                self.log_event("helper", msg)
-                return
-            try:
-                ev = protocol.verify_ev(self.pairing_key, line, self._last_counter)
-            except protocol.ProtocolError as e:
-                print(f"rejected EV: {e}", file=sys.stderr)
-                self.log_event("helper", f"rejected EV: {e}")
-                if getattr(e, "code", "") == "hmac":
-                    self.state["hmac_failures"] += 1
-                    self.log_event("helper",
-                        f"pairing check failed ({self.state['hmac_failures']} rejected "
-                        "signature(s) so far) — the gadget and this Mac may hold "
-                        "different keys")
-                return
-            self._last_counter = ev.counter
-            reply = protocol.encrypt_password(self.pairing_key, ev.nonce,
-                                              self._password)
-            self.send_command(reply)
-            print(f"match slot={ev.slot} score={ev.score} -> sent encrypted password")
-            self.log_event("helper", f"match slot={ev.slot} score={ev.score} -> sent encrypted password")
-            self.state["last_match"] = {"slot": ev.slot, "score": ev.score}
+            self._match(line)
         elif line.startswith(("ENROLL_", "DELETE_")):
             self.state["enroll_stage"] = line
             print(f"device: {line}")
@@ -215,7 +234,10 @@ class Daemon:
             self.log_event("device", line)
             parts = line.split()
             if len(parts) >= 2:
-                self.state["paused"] = parts[1] == "1"
+                with self._write_lock:
+                    self.state["paused"] = parts[1] == "1"
+                    if self.state["paused"]:
+                        self._pause_requested = False
         elif line.startswith("INDEX_OK "):
             print(f"device: {line}")
             self.log_event("device", line)
@@ -372,23 +394,29 @@ class Daemon:
         return rows
 
     # -- I/O ----------------------------------------------------------
+    def _write_locked(self, line):
+        if self._ser is None:
+            return False
+        try:
+            data = (line + "\n").encode()
+            written = self._ser.write(data)
+            if isinstance(written, int) and written != len(data):
+                raise OSError("short write")
+            self._ser.flush()
+            return True
+        except (OSError, serial_link.serial.SerialException):
+            self._ser = None
+            self.state["connected"] = False
+            return False
+
     def send_command(self, line: str) -> None:
-        if line.startswith("PW "):
-            # A fixed placeholder — no byte count. The ciphertext length is
-            # `len(password) + 28` (nonce/tag overhead), so logging it
-            # discloses the password's length even though the plaintext
-            # never does.
-            self.log_event("host", "PW <one-time encrypted password>")
-        else:
-            self.log_event("host", line)
+        if line.startswith(("PW", "CONTINUE", "STOP")):
+            return  # Match traffic has no general command path.
         with self._write_lock:
-            if self._ser is not None:
-                try:
-                    self._ser.write((line + "\n").encode())
-                    self._ser.flush()
-                except (OSError, serial_link.serial.SerialException):
-                    self._ser = None
-                    self.state["connected"] = False
+            if line in ("PAUSE 1", "PAUSE 0"):
+                self._pause_requested = line == "PAUSE 1"
+            self.log_event("host", line)
+            self._write_locked(line)
 
     def run_forever(self) -> None:
         url = webui.start(self)
