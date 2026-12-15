@@ -4,6 +4,11 @@ set -eu
 umask 077
 unset CDPATH
 cd "$(dirname "$0")"
+case ${1:-all} in
+    audit) exec sh ./audit-password.sh audit ;;
+    bundle) sh ./audit-password.sh bundle ;;
+    *) sh ./audit-password.sh interim ;;
+esac
 repo=$(cd .. && pwd -P)
 case ${SCRATCH:-} in /*) ;; *) echo 'Set SCRATCH to a private absolute directory.' >&2; exit 2;; esac
 out=$(cd -P "$SCRATCH" && pwd -P)
@@ -29,9 +34,6 @@ output_file() {
     fi
 }
 tests() {
-    if grep -rEl '(StatusClient|KeychainWriter)\.live|(^|[^[:alnum:]_])Sec(Item|Keychain)[A-Z]|/usr/bin/security|UserDefaults\.standard|NSStatusBar\.system|URLSession\.shared|NSApp\.activate\(' Tests; then
-        echo 'A test refers to a live adapter.' >&2; exit 1
-    fi
     log="$out/logs/$1.txt"
     output_file "$log"
     if [ "$1" = all ]; then set --; else set -- --filter "$1"; fi
@@ -92,6 +94,9 @@ bundle() {
         for pane in general integrations advanced about; do
             set -- "$@" "settings-$pane-light.png" "settings-$pane-dark.png"
         done
+        for state in empty ready identity-blocked saving saved denied error; do
+            set -- "$@" "password-$state-light.png" "password-$state-dark.png"
+        done
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
             output_file "$out/renders/$image"
@@ -106,5 +111,5 @@ bundle() {
 case ${1:-all} in
     all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests) tests "${1:-all}" ;;
     bundle) bundle ;;
-    *) echo 'Expected all, bundle or an XCTest class name.' >&2; exit 2 ;;
+    *) echo 'Expected all, audit, bundle or an XCTest class name.' >&2; exit 2 ;;
 esac
