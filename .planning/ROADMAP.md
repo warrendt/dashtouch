@@ -8,7 +8,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 
 - [x] **Phase 1: Safety Gate** - Guard matches in the helper and recheck before each output step. [Verified in isolation](phases/01-safety-gate/01-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings. [Verified offscreen](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md), 2026-12-15.
-- [ ] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item.
+- [x] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item. [Verified with mocks](phases/03-password-storage/03-VERIFICATION.md), 2026-12-15.
 - [ ] **Phase 4: Finger Enrolment and Names** - Enrol a free slot and name occupied slots through the helper.
 - [ ] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration.
 - [ ] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation.
@@ -56,10 +56,10 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   1. Users confirm a masked SwiftUI `SecureField` entry for the effective board serial, including an override. Missing or ambiguous identity blocks saving. Revalidate the helper's new `board_serial` before the write.
   2. Fake create and update checks show a direct write only to the `DashboardTouch` generic-password item for that serial. No prefill, logs, printed output, arguments, network requests or files disclose the entry.
   3. Users can distinguish saved, cancelled, denied and failed outcomes. Other items remain untouched. Fake helper reads verify compatibility across the five-second cache delay, whitespace handling and access failures without claiming login success.
-**Plans**: Two sequential plans. Audit before implementation.
+**Plans**: Two sequential plans complete after [independent plan audit](phases/03-password-storage/03-PLAN-AUDIT.md).
 
-- [ ] [03-01](phases/03-password-storage/03-01-PLAN.md) — Read-only identity, fresh validation and write-only Keychain adapter with mock coverage.
-- [ ] [03-02](phases/03-password-storage/03-02-PLAN.md) — Confirmation, lifecycle, native Password pane, renders and data-flow checks.
+- [x] [03-01](phases/03-password-storage/03-01-PLAN.md) — Read-only identity, fresh validation and write-only Keychain adapter with mock coverage.
+- [x] [03-02](phases/03-password-storage/03-02-PLAN.md) — Confirmation, lifecycle, native Password pane, renders and data-flow checks.
 
 **UI hint**: yes
 
@@ -101,7 +101,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 |-------|----------------|--------|-----------|
 | 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
 | 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
-| 3. Password Storage | 0/2 | Planning | - |
+| 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |
 | 5. Helper at Login | 0/TBD | Not started | - |
 | 6. Distribution | 0/TBD | Not started | - |

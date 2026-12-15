@@ -1,12 +1,14 @@
 ---
 phase: "03"
 slug: password-storage
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 ---
 
 # Phase 3 verification contract
+
+Completed with synthetic inputs and mock drivers. See [verification](03-VERIFICATION.md) for evidence and limitations.
 
 Retain the existing Python fixtures, XCTest injection, private scratch runner and unsigned assembly. Keep all test Keychain operations in memory. No live status request this phase: the daemon may refresh credentials during a status read. Do not include an entry, bytes, lengths, OS exception details or raw request bodies in test failures. Store only sanitised test output and synthetic renders under the external evidence directory.
 

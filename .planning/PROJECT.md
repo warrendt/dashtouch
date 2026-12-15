@@ -19,7 +19,8 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 
 - [x] First: soft helper gate and firmware interruption with [fake-only verification](phases/01-safety-gate/01-VERIFICATION.md) and a dummy-key build.
 - [x] Read-only menu, live status card, Settings shell and [isolated tests](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md).
-- [ ] Direct Keychain update, guided enrolment and naming, and reliable helper autostart.
+- [x] Confirmed direct Keychain update with [mock-only verification](phases/03-password-storage/03-VERIFICATION.md).
+- [ ] Guided enrolment and naming, and reliable helper autostart.
 - [ ] Developer ID signed and notarised distribution with verifiable release evidence.
 
 ### Out of Scope
@@ -40,7 +41,7 @@ For development and verification, use synthetic inputs, mock services and isolat
 | Soft gate in the helper, checkpoints on the board | Block unsupported surfaces and stop subsequent chunks on focus loss. Accept residual risk from field changes and already-issued input. | Owner decision, 15 Dec 2026 13:35 SAST |
 | Native AppKit menu with SwiftUI card and panes | Shared spec §§3–4; native keyboard commands and one Settings window | Required |
 | Retain the helper as sole hardware and label owner | Avoid serial contention and racing its label normalisation/pruning | Required |
-| Resolve the actual board account before any write | The status response omits the CLI serial override | Open for password phase |
+| Resolve the actual board account before any write | The daemon now publishes its effective serial. Confirm the full account and recheck before dispatch. | Implemented, mock verified |
 | Treat registration separately from plist presence | The current uninstall path and status row can disagree | Open for login phase |
 
-Last updated: 2026-12-15, Phase 2 verified.
+Last updated: 2026-12-15, Phase 3 verified.

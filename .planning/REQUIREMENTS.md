@@ -21,8 +21,8 @@
 
 ### Password
 
-- [ ] **PASS-01**: The user can confirm a masked entry in a SwiftUI `SecureField` and write directly to the helper-compatible generic-password item for the correct board, without exposing the value via logs, output, arguments, network or files. Missing or ambiguous identity blocks the write.
-- [ ] **PASS-02**: The user gets a clear success, denial or failure result. Cancellation and failure leave other items untouched. Prove create/update and helper compatibility using only fakes or isolated dummy items, including cache delay and access failures.
+- [x] **PASS-01**: The user can confirm a masked entry in a SwiftUI `SecureField` and write directly to the helper-compatible generic-password item for the correct board, without exposing the value via logs, output, arguments, network or files. Missing or ambiguous identity blocks the write.
+- [x] **PASS-02**: The user gets a clear success, denial or failure result. Cancellation and failure leave other items untouched. Prove create/update and helper compatibility using only fakes or isolated dummy items, including cache delay and access failures.
 
 ### Fingers
 
@@ -53,8 +53,8 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 | STAT-02 | Phase 2 | Complete |
 | PREF-01 | Phase 2 | Complete |
 | TEST-01 | Phase 2 | Complete |
-| PASS-01 | Phase 3 | Pending |
-| PASS-02 | Phase 3 | Pending |
+| PASS-01 | Phase 3 | Complete |
+| PASS-02 | Phase 3 | Complete |
 | FING-01 | Phase 4 | Pending |
 | FING-02 | Phase 4 | Pending |
 | AUTO-01 | Phase 5 | Pending |
