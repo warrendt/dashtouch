@@ -30,6 +30,16 @@ final class StatusStore {
 
     func refresh() { startRequest(fromTick: false) }
 
+    // A verified operation read supersedes any older menu request in flight.
+    func accept(_ reading: StatusSnapshot) {
+        guard !stopped else { return }
+        cancelRequest()
+        snapshot = reading
+        lastSuccess = now()
+        failed = false
+        onIdentity?(reading.identity)
+    }
+
     private func startRequest(fromTick: Bool) {
         guard !stopped else { return }
         if request != nil {

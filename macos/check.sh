@@ -109,7 +109,7 @@ bundle() {
     rmdir "$DASHTOUCH_EVIDENCE"
 }
 case ${1:-all} in
-    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests) tests "${1:-all}" ;;
+    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests|FingerClientTests|FingersTests|PauseTests|FingerLifecycleTests) tests "${1:-all}" ;;
     bundle) bundle ;;
     *) echo 'Expected all, audit, bundle or an XCTest class name.' >&2; exit 2 ;;
 esac
