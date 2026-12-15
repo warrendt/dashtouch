@@ -30,7 +30,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 
 ## Context and constraints
 
-The fourth brief authorises Phase 3 planning, plan audit, execution and mock-only verification. No live Keychain tests, flashing, signing or deployment. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim; record app choices in planning.
+The fifth brief authorises Phase 4 planning, plan audit, execution and fake-only verification. No live operations, helper restarts, firmware changes, flashing, signing or deployment. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim; record app choices in planning.
 
 For development and verification, use synthetic inputs, mock services and isolated storage. No real passwords or notary secrets, signed-in GUI automation, writes in the user's home, paid resources or Apple agreements. Use the brief's external scratch directory for all temporary files, build products, test output and screenshots. Keep machine paths and run reports out of Git. A release prerequisite that cannot be met under these rules is a blocker, not permission to proceed.
 

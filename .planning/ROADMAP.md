@@ -66,12 +66,16 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 ### Phase 4: Finger Enrolment and Names
 **Goal**: Users can enrol and identify fingers in Settings without editing label files.
 **Depends on**: Phase 2
-**Requirements**: FING-01, FING-02
+**Requirements**: FING-01, FING-02, FING-03
 **Success Criteria** (what must be TRUE):
-  1. Users can choose a free slot and follow first touch, lift and second touch. Completion requires helper confirmation and refreshed occupancy of that slot, not just a queued request.
+  1. Users see the enrolled count and can enrol into a free slot, following first touch, lift and second touch. Completion requires matching helper confirmation and refreshed occupancy of that slot, not just a queued request.
   2. Full capacity, failure, interruption and timeout each show a recovery action without claiming success or silently repeating the request.
   3. Users see named and unnamed occupied slots, can assign or rename through the helper and see the refreshed name. Matching pauses during editing and resumes on exit, including cancellation or focus loss.
-**Plans**: TBD
+  4. Users must confirm deletion. A missing label is insufficient: only a refreshed index without the slot establishes removal.
+**Plans**: Two sequential plans. Audit before implementation.
+
+- [ ] [04-01](phases/04-finger-enrolment-and-names/04-01-PLAN.md) — Slot inventory, helper contract and operation lifecycle with fake verification.
+- [ ] [04-02](phases/04-finger-enrolment-and-names/04-02-PLAN.md) — Native Fingers settings, lifecycle cleanup, card count and offscreen verification.
 **UI hint**: yes
 
 ### Phase 5: Helper at Login
@@ -102,6 +106,6 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
 | 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
 | 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
-| 4. Finger Enrolment and Names | 0/TBD | Not started | - |
+| 4. Finger Enrolment and Names | 0/2 | Planning | - |
 | 5. Helper at Login | 0/TBD | Not started | - |
 | 6. Distribution | 0/TBD | Not started | - |
