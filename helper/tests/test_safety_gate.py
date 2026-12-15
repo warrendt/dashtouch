@@ -24,3 +24,21 @@ def test_unstable_partial_and_lookalike_evidence():
                 (None, 12, a), (True, 12), None, OSError("private")]:
         assert gate.sample(Mock(side_effect=[good, bad]))[0] is None
     assert gate.sample(lambda: good, (13, a))[0] is None
+
+
+@pytest.mark.parametrize("fault", [None, "front", "pid", "short", "truncated", "secure"])
+def test_native_adapter_with_fake_primitives(monkeypatch, fault):
+    path = sorted(gate.ALLOWED)[0].encode()
+
+    def pid(psn, out):
+        out._obj.value = 42
+        return int(fault == "pid")
+
+    def read_path(pid, buf, size):
+        buf.value = path
+        return size if fault == "truncated" else len(path) - int(fault == "short")
+
+    secure = Mock(side_effect=[1, int(fault != "secure")] * 2)
+    monkeypatch.setattr(gate, "_functions", lambda: (secure, lambda psn: int(fault == "front"), pid, read_path))
+    identity, _ = gate.sample(gate.native_probe)
+    assert identity == (None if fault else (42, path.decode()))

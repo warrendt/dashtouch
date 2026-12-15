@@ -288,6 +288,19 @@ function computeRingState(s) {
   if (!s.connected) return {cls: "ring--dark", label: "Not connected"};
   if (s.sensor === "fail") return {cls: "ring--boot-fail", label: "Sensor not talking"};
 
+  if (s.match_denial || s.last_line === "ERR typing_stopped") {
+    flashCls = null;
+    flashStartedAt = 0;
+    const reason = {
+      secure_input_off: "Secure input is off",
+      unsupported_focus: "Unsupported window",
+      unavailable: "Can't verify secure focus",
+      paused: "Typing paused",
+      stopped: "Typing stopped",
+    }[s.match_denial] || "Typing stopped";
+    return {cls: "ring--fail", label: `${reason}. Check focus and clear any partial input before touching again.`};
+  }
+
   // Enrollment stages mirror regardless of which client (this tab or
   // another) started them — the physical ring doesn't care who clicked.
   const stage = s.enroll_stage || "";

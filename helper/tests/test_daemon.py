@@ -185,6 +185,20 @@ def test_disconnect_revokes_pending():
     assert d._pending is None and d._ser is None and not d.state["gate"]
 
 
+def api_get(d, path):
+    # Run the actual HTTP handler without opening a socket or starting a server.
+    handler = daemon.webui._make_handler(d, "synthetic")
+    request = object.__new__(handler)
+    request.server = mock.Mock(server_address=("localhost", 1234))
+    request.headers = {"Host": "localhost:1234", "X-DT-Token": "synthetic"}
+    request.path = path
+    request._json = mock.Mock()
+    request.do_GET()
+    status, data = request._json.call_args.args
+    assert status == 200
+    return data
+
+
 def test_ring_status_and_recovery():
     d = make_daemon()
     d.state.update(connected=True, sensor="ok")
@@ -193,7 +207,7 @@ def test_ring_status_and_recovery():
     for line in ["TOUCH", VECTORS["ev_line"], "ERR helper_timeout", "TOUCH",
                  "ERR helper_timeout", "ERR typing_stopped", "ENROLL_WAIT_FINGER_1"]:
         d.handle_line(line)
-        snapshots.append(dict(d.state))
+        snapshots.append(api_get(d, "/api/status"))
     result = subprocess.run(["node", str(pathlib.Path(__file__).with_name("ring_harness.cjs"))],
                             input=json.dumps(snapshots), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
@@ -206,7 +220,10 @@ def test_abort_preserves_reason_until_reset(reset):
     d.handle_line(CHECK)
     d.handle_line("ERR typing_stopped")
     assert d.state["match_denial"] == "unsupported_focus" and d.state["last_match"] is None
-    d.handle_line(reset) if reset else d._on_connect()
+    if reset:
+        d.handle_line(reset)
+    else:
+        d._on_connect()
     assert d.state["match_denial"] is None
 
 
@@ -221,10 +238,25 @@ def test_no_exchange_in_sinks(capsys):
     for line in ["EV SENTINEL", "CHECK SENTINEL", "PW SENTINEL", "CONTINUE SENTINEL",
                  "ERR typing_stopped SENTINEL", "TYPED SENTINEL", "SENTINEL"]:
         d.handle_line(line)
-    output = repr((d.state, d.events, capsys.readouterr()))
+    output = repr((api_get(d, "/api/status"), api_get(d, "/api/log"), capsys.readouterr()))
     for text in ["SENTINEL", TERMINAL, "pw123", "CHECK", "CONTINUE", "PW ", "EV ",
                  bytes(range(16)).hex(), *(b.decode().strip() for b in d._ser.written)]:
         assert text not in output
+
+
+def test_pause_during_preflight_and_stale_ack():
+    d = make_daemon()
+    reads = iter(range(4))
+
+    def pause_on_final_read():
+        if next(reads) == 3:
+            d.send_command("PAUSE 1")
+            d.handle_line("PAUSE_OK 0")
+        return approved()
+
+    d._probe = pause_on_final_read
+    d.handle_line(VECTORS["ev_line"])
+    assert d._ser.written == [b"PAUSE 1\n"] and d.state["match_denial"] == "paused"
 
 
 def make_unconfigured_daemon():

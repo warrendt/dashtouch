@@ -165,13 +165,18 @@ class Daemon:
                 and self._clock() < pending.deadline and not self._paused()):
             _, reason = safety_gate.sample(self._probe, pending.identity)
         with self._write_lock:
+            key = self.pairing_key
             if (reason or self._paused() or self._pending is not pending or epoch != self._write_epoch
-                    or not self.pairing_key or self._clock() >= pending.deadline):
+                    or not key or self._clock() >= pending.deadline):
                 self._deny(reason or "stopped")
                 self._write_locked("STOP")
                 return
             pending.seen.add(challenge)
-            reply = protocol.continuation(self.pairing_key, pending.nonce, challenge)
+            reply = protocol.continuation(key, pending.nonce, challenge)
+            if self._clock() >= pending.deadline:
+                self._deny("stopped")
+                self._write_locked("STOP")
+                return
             if not self._write_locked(reply):
                 self._deny("stopped")
 
@@ -216,9 +221,33 @@ class Daemon:
     def handle_line(self, line: str) -> None:
         if line.lstrip().upper().startswith("CHECK"):
             return self._check(line)
-        if line.startswith(("BOOT", "TOUCH", "EV", "TYPED", "ERR", "NO_MATCH", "ENROLL_")):
+        if line.lstrip().upper().startswith("EV"):
             self._pending = None
-        if line.startswith(("PW", "CONTINUE", "STOP")):
+            self.state["last_match"] = None
+            return self._match(line)
+        # Never echo unknown serial payloads into launchd, history or status.
+        if line.startswith("ENROLL_FAIL"):
+            line = "ENROLL_FAIL"
+        elif line.startswith(("ENROLL_", "DELETE_")) and not re.fullmatch(
+                r"ENROLL_WAIT_FINGER_[12]|ENROLL_REMOVE_FINGER|(?:ENROLL_OK|DELETE_OK|DELETE_FAIL) [0-9]{1,3}", line):
+            return
+        if line.startswith("ERR"):
+            self._pending = None
+            self.state["last_match"] = None
+            if line == "ERR typing_stopped":
+                self._deny("stopped")
+            elif line not in ("ERR helper_timeout", "ERR bad_response", "ERR sensor_unreachable"):
+                line = "ERR device"
+        elif line == "TOUCH" or line.startswith("ENROLL_"):
+            self._pending = None
+            self.state.update(last_match=None, match_denial=None, enroll_stage="")
+        elif line in ("NO_MATCH", "TYPED") or line.startswith("BOOT "):
+            self._pending = None
+            if line == "NO_MATCH":
+                self.state["last_match"] = None
+        elif line.startswith(("TOUCH", "TYPED", "NO_MATCH", "PW", "CONTINUE", "STOP")):
+            if self._pending:
+                self._deny("stopped")
             return
         # Event-type lines: update last_line and bump sequence number.
         # All other lines (BOOT, INDEX_OK, STATUS_OK, etc.) are logged but don't
@@ -234,7 +263,7 @@ class Daemon:
             self.state.update(gate=False, last_line="", enroll_stage="", last_match=None, match_denial=None)
             self._last_counter = 0
             parts = line.split()
-            if len(parts) >= 3:
+            if len(parts) >= 3 and re.fullmatch(r"[a-zA-Z0-9._-]{1,31}", parts[2]):
                 self.state["fw"] = parts[2]
             # A real reboot is the only thing that has ever been shown to
             # bring the sensor back correctly after a pin-orientation
@@ -243,10 +272,7 @@ class Daemon:
             # _on_connect() requests next carries the real, fresh reading.
             self.state["fp_swap_reboot_required"] = False
             self.send_command("STATUS")
-            print(f"device: {line}")
-            self.log_event("device", line)
-        elif line.startswith("EV "):
-            self._match(line)
+            self.log_event("device", "BOOT")
         elif line.startswith(("ENROLL_", "DELETE_")):
             self.state["enroll_stage"] = line
             print(f"device: {line}")
@@ -274,37 +300,34 @@ class Daemon:
                 self.send_command("INDEX")
             elif line.startswith("DELETE_OK"):
                 self.send_command("INDEX")
-        elif line.startswith("STATUS_OK"):
+        elif line.startswith("STATUS_OK "):
             self.state["gate"] = "gate=1" in line.split()
             for tok in line.split():
-                if tok.startswith("sensor="):
+                if tok in ("sensor=ok", "sensor=fail"):
                     self.state["sensor"] = tok.split("=", 1)[1]
-                if tok.startswith("fw="):
+                if re.fullmatch(r"fw=[a-zA-Z0-9._-]{1,31}", tok):
                     self.state["fw"] = tok.split("=", 1)[1]
-                if tok.startswith("cap="):
+                if re.fullmatch(r"cap=[0-9]{1,5}", tok):
                     self.state["cap"] = tok.split("=", 1)[1]
-                if tok.startswith("paused="):
+                if tok in ("paused=0", "paused=1"):
                     self.state["paused"] = tok.split("=", 1)[1] == "1"
             if self._pending and (self._paused() or not self.state["gate"]):
                 self._deny("paused" if self._paused() else "stopped")
-        elif line.startswith("PAUSE_OK"):
+        elif line in ("PAUSE_OK 0", "PAUSE_OK 1"):
             self.log_event("device", line)
-            parts = line.split()
-            if len(parts) >= 2:
-                with self._write_lock:
-                    if self._pending:
-                        self._deny("paused")
-                    self.state["paused"] = parts[1] == "1"
-                    if self.state["paused"]:
-                        self._pause_requested = False
+            with self._write_lock:
+                if self._pending:
+                    self._deny("paused")
+                self.state["paused"] = line == "PAUSE_OK 1"
+                if self.state["paused"]:
+                    self._pause_requested = False
         elif line.startswith("INDEX_OK "):
-            print(f"device: {line}")
-            self.log_event("device", line)
             hex_str = line[len("INDEX_OK "):].strip()
             try:
                 bitmap = bytes.fromhex(hex_str)
             except ValueError:
                 return
+            self.log_event("device", "INDEX_OK " + bitmap.hex())
             used = [b * 8 + i for b, byte in enumerate(bitmap) for i in range(8)
                     if byte >> i & 1]
             self.state["slots_used"] = sorted(s for s in used if 1 <= s <= 200)
@@ -317,7 +340,7 @@ class Daemon:
             if orphan_count > 0:
                 self.log_event("helper", f"tidied up {orphan_count} leftover name(s)")
         elif line.startswith("SETTINGS_OK "):
-            self.log_event("device", line)
+            self.log_event("device", "SETTINGS_OK")
             settings = {}
             for tok in line.split()[1:]:
                 if "=" not in tok:
@@ -333,7 +356,7 @@ class Daemon:
             if {"idle_color", "idle_style", "press_enter", "fp_swap"} <= settings.keys():
                 self.state["settings"] = settings
         elif line.startswith("SET_OK "):
-            self.log_event("device", line)
+            self.log_event("device", "SET_OK")
             parts = line.split()
             if len(parts) >= 3:
                 key, val = parts[1], parts[2]
