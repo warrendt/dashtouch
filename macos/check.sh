@@ -2,12 +2,14 @@
 # Keep test state, preferences, caches, build products and evidence together.
 set -eu
 umask 077
+unset CDPATH
 cd "$(dirname "$0")"
 repo=$(cd .. && pwd -P)
 case ${SCRATCH:-} in /*) ;; *) echo 'Set SCRATCH to a private absolute directory.' >&2; exit 2;; esac
-out=$(cd "$SCRATCH" && pwd -P)
-case "$out/" in //|"$repo/"*|"${HOME:?}/"*) echo 'SCRATCH must be outside the checkout and home.' >&2; exit 2;; esac
-for d in home tmp cache config security build logs renders; do
+out=$(cd -P "$SCRATCH" && pwd -P)
+home=$(cd -P "${HOME:?}" && pwd -P)
+case "$out/" in //|"$repo/"*|"$home/"*) echo 'SCRATCH must be outside the checkout and home.' >&2; exit 2;; esac
+for d in home tmp cache config security build logs renders cache/clang cache/swift cache/spm; do
     [ ! -L "$out/$d" ] || exit 2
     mkdir -p "$out/$d"
 done
@@ -21,11 +23,17 @@ run_swift() {
     swift "$cmd" --disable-keychain --manifest-cache none --scratch-path "$out/build" \
         --config-path "$out/config" --security-path "$out/security" --cache-path "$out/cache/spm" "$@"
 }
+output_file() {
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then
+        echo "Unsafe output: $1" >&2; exit 2
+    fi
+}
 tests() {
     if grep -En 'StatusClient\.live\(|UserDefaults\.standard|NSStatusBar\.system|URLSession\.shared|NSApp\.activate\(' Tests/*/*.swift; then
         echo 'A test refers to a live adapter.' >&2; exit 1
     fi
     log="$out/logs/$1.txt"
+    output_file "$log"
     if [ "$1" = all ]; then set --; else set -- --filter "$1"; fi
     if ! run_swift test --disable-swift-testing "$@" >"$log" 2>&1; then
         tail -80 "$log" >&2; exit 1
@@ -33,7 +41,70 @@ tests() {
     tail -7 "$log"
     grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' "$log" || exit 1
 }
+metadata() {
+    value=$(plutil -extract "$1" raw -expect "${3:-string}" -o - "$plist")
+    [ "$value" = "$2" ] || { echo "Unexpected $1: $value" >&2; exit 1; }
+}
+bundle() {
+    app="$out/Dashtouch.app"
+    for d in "$app" "$app/Contents" "$app/Contents/MacOS"; do
+        [ ! -L "$d" ] || exit 2
+        mkdir -p "$d"
+    done
+    plist="$app/Contents/Info.plist"
+    exe="$app/Contents/MacOS/Dashtouch"
+    output_file "$plist"
+    output_file "$exe"
+    cp -f Info.plist "$plist"
+    plutil -lint "$plist"
+    metadata CFBundlePackageType APPL
+    metadata CFBundleName Dashtouch
+    metadata CFBundleExecutable Dashtouch
+    metadata CFBundleIdentifier com.dashtouch.menubar
+    metadata CFBundleShortVersionString 0.1.0
+    metadata CFBundleVersion 1
+    metadata LSMinimumSystemVersion 15.0
+    metadata LSUIElement true bool
+
+    run_swift build -c release --product Dashtouch -Xlinker -no_adhoc_codesign
+    bin=$(run_swift build -c release --show-bin-path)
+    bin=$(cd -P "$bin" && pwd -P)
+    case "$bin/" in "$out/build/"*) ;; *) exit 2;; esac
+    [ ! -L "$bin/Dashtouch" ] && [ -x "$bin/Dashtouch" ] || exit 1
+    cp -f "$bin/Dashtouch" "$exe"
+    [ -f "$exe" ] && [ -x "$exe" ] || exit 1
+    commands=$(otool -l "$exe")
+    case $commands in
+        *LC_CODE_SIGNATURE*) echo 'Unexpected code signature.' >&2; exit 1;;
+        *LC_MAIN*) echo "Unsigned executable: $exe";;
+        *) echo 'Missing Mach-O entry point.' >&2; exit 1;;
+    esac
+
+    # Only this run's offscreen captures count, even after a failed earlier run.
+    DASHTOUCH_EVIDENCE=$(mktemp -d "$out/tmp/evidence.XXXXXXXX")
+    tests EvidenceTests
+    (
+        cd "$DASHTOUCH_EVIDENCE"
+        set --
+        for state in checking fresh refreshing disconnected ambiguous unknown fault reboot paused denied legacy unavailable stale; do
+            set -- "$@" "status-$state-light.png" "status-$state-dark.png"
+        done
+        for pane in general integrations advanced about; do
+            set -- "$@" "settings-$pane-light.png" "settings-$pane-dark.png"
+        done
+        for image do
+            [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
+            output_file "$out/renders/$image"
+        done
+        output_file "$out/renders/SHA256SUMS"
+        shasum -a 256 "$@" >SHA256SUMS
+        mv -f "$@" SHA256SUMS "$out/renders/"
+        echo "$# offscreen captures (not native interaction): $out/renders/SHA256SUMS"
+    )
+    rmdir "$DASHTOUCH_EVIDENCE"
+}
 case ${1:-all} in
-    all|MenuTests|StatusTests|RefreshTests|EvidenceTests) tests "${1:-all}" ;;
-    *) echo 'Expected all or an XCTest class name.' >&2; exit 2 ;;
+    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests) tests "${1:-all}" ;;
+    bundle) bundle ;;
+    *) echo 'Expected all, bundle or an XCTest class name.' >&2; exit 2 ;;
 esac
