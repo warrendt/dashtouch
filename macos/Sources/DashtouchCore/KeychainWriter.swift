@@ -10,7 +10,7 @@ enum WriteOutcome: Sendable, Equatable {
 }
 
 enum PasswordRules {
-    static func accepts(_ bytes: Data) -> Bool {
+    static func accepts(_ bytes: some BidirectionalCollection<UInt8>) -> Bool {
         (1...127).contains(bytes.count) && bytes.first != 32 && bytes.last != 32
             && bytes.allSatisfy { (32...126).contains($0) }
     }
