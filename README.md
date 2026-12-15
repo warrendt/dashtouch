@@ -10,8 +10,8 @@
 > methods that Dashboard Touch doesn't, so it's worth checking out just to learn
 > what's possible!
 
-Automatically type in your password at the tap of your finger, anywhere your Mac
-asks for it. For those of us who use our own keyboards, but miss the convenience
+Type your password at the tap of a finger in supported Mac authentication prompts.
+For those of us who use our own keyboards, but miss the convenience
 and ease of Touch ID on Apple devices, Dashboard Touch lets you build your own
 solution from parts that you can get for about $30.
 
@@ -21,7 +21,7 @@ a custom enclosure, or wherever else you can imagine.
 Once you've installed a few simple tools, you can manage the whole thing through
 a friendly web interface, and it's all FREE and open source, with no
 surveillance or data sent anywhere. Your fingerprints never leave your sensor
-device, and your password never leaves your Mac.
+device. An approved match sends an encrypted, one-time password reply over USB.
 
 ![The Dashboard Touch helper page: a glowing purple ring showing the device
 is ready, a row of enrolled fingers, and a setup checklist with everything
@@ -38,19 +38,17 @@ mounted in a small wooden block designed to mount to a desk, the connection
 wires soldered to the QT Py microcontroller, and a standard USB plug providing
 power and sending the signal to the computer._
 
-## How it works, and why it's safe
+## How typing works
 
-Dashboard Touch works by **typing your real password** as soon as your
-fingerprint has been verified by the sensor. Behind the scenes, the system
-basically looks like a keyboard to your Mac, which just happens to type in the
-correct password _only_ if your securely-recorded fingerprint is pressed to the
-device. This design is why it works everywhere, but it also entails a real
-security tradeoff that you should understand before building one. The short
-version: anyone with physical access to your desk and your Dashboard Touch
-hardware, if they have enough expertise, could cause you real problems. You can
-read over [docs/security.md](docs/security.md) and decide if that tradeoff is
-fine for where your Mac is located. (For most normal households and home
-offices, it will probably be something most people are comfortable with.)
+Dashboard Touch acts as a USB keyboard and **types your real password**. The
+helper checks for secure input and a recognised foreground process before it
+replies to a fingerprint match. Updated firmware checks back with the Mac
+before each small chunk and before Return. Update the helper first: an older
+board only gets the initial check, and an older helper can't approve chunks.
+
+**Check the password field yourself and keep it focused.** A process can own
+more than one field. Even a secure Terminal window needn't be asking for your
+Mac password. See [the remaining risks](docs/security.md) before using it.
 
 ## What you need to get started
 
@@ -242,7 +240,7 @@ existing fingerprint has been detected, or if there is any kind of error.
 | White              | Reading your finger                                           |
 | Green flashes      | Matched — password typed                                      |
 | Red flashes        | Not a finger it knows                                         |
-| Yellow, steady     | Matched, but it can't reach your Mac — is the helper running? |
+| Yellow, steady     | Typing blocked or interrupted; check the helper status         |
 | Cyan               | Lift your finger (enrolling)                                  |
 | Never turns purple | The sensor isn't talking — recheck all six wires              |
 

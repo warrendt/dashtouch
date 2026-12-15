@@ -12,6 +12,8 @@
     "auto_advance": false
   },
   "model_overrides": {
+    "gsd-executor": "github-copilot/gpt-6.3-astra#medium",
+    "gsd-verifier": "github-copilot/claude-sonnet-5.5",
     "gsd-roadmapper": "github-copilot/gpt-6.3-astra#high",
     "gsd-planner": "github-copilot/gpt-6.3-astra#high",
     "gsd-plan-checker": "github-copilot/claude-sonnet-5.5",

@@ -1,43 +1,66 @@
 # Is this thing safe?
 
-It's safe enough for casual users. It is _not_ best practice to have a device that types in your password for you, though. So you need to judge what feels right.
+**Dashboard Touch types your real password. The gate lowers the risk of
+typing it into the wrong field. It does not eliminate that risk.**
 
-**Dashboard Touch types your real password.** When your finger matches,
-the gadget acts like a tiny USB keyboard and types the same thing you
-would have typed. That single fact explains both why it's great (it works
-absolutely everywhere a password works) and every caution on this page.
+## What the Mac checks
+
+The helper verifies the fingerprint event and checks two things before it
+replies: macOS secure input must be on, and the frontmost process must be
+one it recognises. The list is deliberately short: the system login window,
+SecurityAgent, AuthorizationPromptService, the screen saver and Apple's
+Terminal. It checks the system executable path, not the window title. An
+unknown app, a failed check or a pause blocks typing. If the helper isn't
+running in your session, it can't help with a prompt, including FileVault
+before login.
+
+[Secure input](https://developer.apple.com/library/archive/technotes/tn2150/_index.html)
+is a system-wide signal. It doesn't identify the field that will receive
+the next character. **Apple Terminal is the clearest example.** Its
+[Secure Keyboard Entry](https://support.apple.com/guide/terminal/use-secure-keyboard-entry-trml109/mac)
+can be on at an ordinary shell prompt or in a remote session. The helper
+can't tell either one from a local `sudo` prompt. Check the prompt yourself.
+Switching tabs, windows or fields in the same process can go unnoticed.
+
+## What happens if focus changes
+
+Updated firmware waits for another approval before the first chunk, every
+subsequent chunk of at most two characters, and Return if enabled. The Mac
+rechecks secure input and the same foreground process. If a check fails,
+the board stops. If the helper goes away, the board stops waiting after
+half a second per check. A stopped match never resumes automatically.
+
+**Already sent keystrokes can't be taken back.** Focus can change between
+approval and delivery, including just before Return. A brief switch away
+and back can also evade a check. If typing stops, check where the text
+went and clear any partial input before trying again. If you aren't sure
+where it went, treat it as exposed.
+
+An older board types the whole reply once it arrives. It gets only the
+initial Mac check. Updated firmware with an older helper stops before the
+first character because it receives no approval. Update the helper first.
+
+The naming and renaming fields still request a [pause](protocol.md#pause).
+The board stops scanning while paused. The page refreshes the pause and
+releases it when editing ends. A lost refresh expires after 90 seconds.
+This is an extra precaution, separate from the foreground checks.
 
 ## Things worth knowing before you build one
-
-**It types into whatever's focused.** The gadget can't see your screen.
-If the wrong window has focus when you touch the ring, your password
-lands there — a chat box, a search bar, a shared doc. The helper only
-answers when your Mac asks, but "which window gets the keystrokes" is
-decided by macOS focus, not by us. Habit to build: touch the ring when
-you see a password prompt, not before.
-
-One field gets special treatment, because it's the one place this product
-itself invites you to type right after touching the sensor: naming a
-finger, right after enrollment, or renaming one later. The device actually
-stops matching for as long as that field is focused (see `PAUSE` in
-`docs/protocol.md`), so a stray touch there can't type your password into
-a name and have it saved to `~/.dashtouch/labels.json` in plain text.
 
 **If it happens anyway, here's the recovery, and it's fast.** Change
 your password in System Settings first, then run
 `.venv/bin/dashtouch password` — it prompts you twice, hidden, and
 updates only the Keychain copy the gadget draws from. That's the whole
 fix; no re-provisioning, no reflashing, and the gadget picks up the
-change on its very next touch without a restart. Treat any password
+change after its five-second cache expires, without a restart. Treat any password
 that landed on a synced or logged surface — a chat you're signed into
 on other devices, a screen recording, a support ticket — as compromised
 the moment you notice, not after you've decided how it happened.
 
-**Your password lives in your Mac's Keychain — never on the gadget.**
-The device stores a *pairing key* (a shared secret), and each match earns
-it a one-time, encrypted copy of your password that it types and
-immediately forgets. Someone who steals just the gadget doesn't have
-your password.
+**The persistent copy is in your Mac's Keychain.** The board stores a
+pairing key. It decrypts an approved one-time reply in RAM and clears the
+password buffer when typing finishes or stops. The helper also caches
+credentials in memory between reads.
 
 **But someone who steals the gadget AND your Mac has more options.**
 The pairing key sits in the device's flash memory. A motivated person

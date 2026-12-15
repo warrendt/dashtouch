@@ -37,13 +37,18 @@ The firmware can't talk to the sensor. In order:
   random serial apps may not. Trust `.venv/bin/dashtouch doctor` over a generic
   terminal app.
 
-## It matches (green!) but nothing types
+## It matches but typing doesn't start, or stops halfway
 
 - Is the helper running? `.venv/bin/dashtouch run` in a terminal, or
   `.venv/bin/dashtouch install-agent` to make it permanent.
-- A **steady yellow ring** after the green means exactly this: the device
-  matched you, then couldn't reach the Mac side.
-- Check the log: `cat ~/Library/Logs/dashtouch/helper.log`
+- Check the local status first. A deliberate refusal can also leave the
+  board waiting for a reply. Secure input must be on and the foreground
+  process must be [recognised](security.md#what-the-mac-checks).
+- Finish naming a finger before trying to unlock. Naming pauses matching.
+- If typing stopped, check where the text went. Clear any partial entry
+  before trying again. Keep the prompt focused until typing finishes.
+- Updated boards require an updated helper. A helper that predates the
+  chunk checks cannot approve the first character.
 
 ## It types the wrong password
 

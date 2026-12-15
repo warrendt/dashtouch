@@ -24,7 +24,9 @@ service `DashboardTouch-pairing`, account = board serial. Device copy:
 | `READY` | sensor handshake passed |
 | `ERR sensor_unreachable` | sensor handshake failed at boot |
 | `EV <nonce> <counter> <slot> <score> <hmac>` | fingerprint match event |
+| `CHECK <challenge>` | request a fresh foreground check for one output step (see below) |
 | `TYPED` | password typed and wiped |
+| `ERR typing_stopped` | interrupted output; earlier characters may have been sent |
 | `ERR helper_timeout` | no valid `PW` within 3000 ms of `EV` |
 | `ERR bad_response` | `PW` present but failed to decrypt/authenticate |
 | `PONG`, `STATUS_OK ...`, `ENROLL_*`, `DELETE_*` | replies to host commands |
@@ -44,10 +46,12 @@ where `canonical` is the exact line content before the hmac field:
 | Line | Meaning |
 | --- | --- |
 | `PING` → `PONG` | link check |
-| `STATUS` → `STATUS_OK proto=1 fw=<fw> sensor=<ok\|fail> cap=<n> paused=<0\|1>` | versions + sensor state |
+| `STATUS` → `STATUS_OK proto=1 fw=<fw> sensor=<ok\|fail> cap=<n> paused=<0\|1> gate=1` | versions + sensor state; older boards omit `gate` |
 | `ENROLL <slot>` | start enrollment; device walks `ENROLL_WAIT_FINGER_1` → `ENROLL_REMOVE_FINGER` → `ENROLL_WAIT_FINGER_2` → `ENROLL_OK <slot>` / `ENROLL_FAIL <stage>` |
 | `DELETE <slot>` → `DELETE_OK <slot>` / `DELETE_FAIL <slot>` | remove a template |
 | `PW <gcmnonce> <ct>` | the one-time encrypted password answering the pending `EV` |
+| `CONTINUE <tag>` | one approval for the outstanding `CHECK`, never a trigger by itself |
+| `STOP` | cancel the remaining output, including Return |
 | `SETTINGS` → `SETTINGS_OK idle_color=<0-7> idle_style=<1-2> press_enter=<0\|1> fp_swap=<0\|1>` | read the stored device settings |
 | `SET idle_color <0-7>` → `SET_OK idle_color <n>` / `SET_FAIL idle_color` | set the idle ring color (0 = off/dark) and persist to NVS; applies immediately if currently idle |
 | `SET idle_style <1-2>` → `SET_OK idle_style <n>` / `SET_FAIL idle_style` | set the idle ring style (1 = steady, 2 = breathing) and persist to NVS; applies immediately if currently idle |
@@ -56,8 +60,34 @@ where `canonical` is the exact line content before the hmac field:
 | `SET <unknown key> ...` → `SET_FAIL <key>` | unrecognized settings key |
 | `PAUSE <0\|1>` → `PAUSE_OK <n>` / `PAUSE_FAIL` | pause (1) or resume (0) match scanning; transient session state, never persisted to NVS |
 
-Plaintext commands carry no secrets and trigger nothing a person at the
-device couldn't do by touching it.
+## Output checkpoints (`gate=1`)
+
+The helper consumes each authenticated event counter even if local policy
+refuses it. Without secure input and a recognised foreground process it
+withholds `PW`. A subsequent `ERR helper_timeout` is expected in this case.
+Use the local denial reason to distinguish this from a missing helper.
+
+After accepting a reply the updated board waits for approval **before** the
+first chunk, every subsequent chunk (at most two printable ASCII bytes each)
+and separately before optional Return. Each step gets a fresh random 16-byte
+challenge encoded as 32 lowercase hex digits. No unsolicited approvals, no
+automatic fallback and no resuming an interrupted event.
+
+For each `CHECK`, the helper checks that the original process ID and system
+executable still match, secure input is still enabled and matching isn't
+paused. The approval tag is HMAC-SHA256 over the seven ASCII bytes `DTCONT1`,
+the 16 **raw** event nonce bytes and the 16 **raw** challenge bytes, in that
+order, using the pairing key. Encode the tag as 64 lowercase hex digits.
+The helper's approval window lasts at most five seconds for a match. A check
+doesn't extend it. Don't log checkpoint frames: even the number of checks
+can reveal information about the password length.
+
+The board aborts on `STOP`, `PAUSE 1`, invalid approval or a missing approval
+after 500 ms. Clear the pending text before reporting the outcome. Only
+complete output merits `TYPED`; this doesn't prove where the text landed or
+that the login succeeded. A board without `gate=1` supports the initial Mac
+check only. A helper without checkpoint support can't complete a match on
+updated firmware. See [the limits of the focus check](security.md).
 
 ## Pause
 
@@ -90,13 +120,14 @@ self-resume, which is the same false-status shape as `fp_swap`'s
 
 ## Response encryption
 
-On a valid `EV`, the host answers within 3000 ms:
+On a valid `EV` that passes the local gate, the host answers within 3000 ms:
 
 1. `response_key = HMAC-SHA256(pairing_key, "DTPW1" || nonce_bytes)` (32 bytes; `"DTPW1"` is 5 ASCII bytes, `nonce_bytes` the 16 raw nonce bytes).
 2. `gcmnonce` = 12 fresh random bytes, hex-encoded in the line.
 3. `ct` = AES-256-GCM(response_key, gcmnonce, plaintext=UTF-8 password, aad=none), transmitted as ciphertext||tag (tag = final 16 bytes), hex-encoded.
 
-The device derives the same key, decrypts in RAM, types, wipes. A `PW`
+The device derives the same key, decrypts in RAM, applies the output
+checkpoints described above and wipes the buffer on success or abort. A `PW`
 line is valid only for the most recent `EV` (its nonce) and only once.
 
 ## Replay rules (host side)
