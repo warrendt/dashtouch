@@ -199,6 +199,49 @@ def api_get(d, path):
     return data
 
 
+def test_status_exposes_only_the_effective_board_account():
+    d = make_daemon()
+    d.serial_number = "Mixed-board_07.A"
+    with mock.patch.object(d, "health", return_value=[]), \
+         mock.patch.object(daemon.webui, "_load_labels", return_value={}):
+        snapshot = api_get(d, "/api/status")
+    assert snapshot.get("board_serial") == d.serial_number
+    assert set(snapshot) - set(d.state) == {"board_serial", "slots", "health", "last_update_check"}
+    assert "board_serial" not in d.state and not d._ser.written
+
+
+def test_password_account_and_cache_boundary(monkeypatch):
+    d = make_daemon()
+    d.serial_number = "Mixed-board_07.A"
+    d._creds_loaded_at = 0
+    now = 100.0
+    monkeypatch.setattr(daemon.time, "time", lambda: now)
+    first, second = (chr(i) * 8 for i in (65, 66))
+    responses = iter([" " + first + " \n", second + "\n"])
+    calls = []
+
+    def read_fake(args):
+        calls.append(args)
+        if len(calls) > 2:
+            raise daemon.keychain.KeychainError("unavailable")
+        return next(responses)
+
+    monkeypatch.setattr(daemon.keychain, "_run", read_fake)
+    monkeypatch.setattr(daemon.keychain, "get_pairing_key", lambda _: KEY)
+    assert d._refresh_credentials()
+    assert calls == [["security", "find-generic-password", "-s", "DashboardTouch",
+                      "-a", d.serial_number, "-w"]]
+    now += 4.99
+    assert d._refresh_credentials() and len(calls) == 1
+    assert hmac_mod.compare_digest(d._password, first)
+    now = 105.0
+    assert d._refresh_credentials() and len(calls) == 2
+    assert hmac_mod.compare_digest(d._password, second)
+    now += 5
+    assert not d._refresh_credentials()
+    assert d._password is None and d.pairing_key is None and not d._ser.written
+
+
 def test_ring_status_and_recovery():
     d = make_daemon()
     d.state.update(connected=True, sensor="ok")

@@ -213,6 +213,9 @@ def _make_handler(daemon, token):
                 self._static("style.css", "text/css")
             elif path == "/api/status":
                 st = dict(daemon.state)
+                # This is the effective Keychain account, including --serial.
+                # Never infer it from a USB device name or return item contents.
+                st["board_serial"] = getattr(daemon, "serial_number", None)
                 st["slots"] = _load_labels()
                 st["health"] = daemon.health()
                 st["last_update_check"] = getattr(daemon, "last_update_check", None)
