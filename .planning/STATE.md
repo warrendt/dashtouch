@@ -1,10 +1,10 @@
 ---
 gsd_state_version: '1.0'
-status: paused
+status: planning
 progress:
   total_phases: 6
   completed_phases: 2
-  total_plans: 4
+  total_plans: 6
   completed_plans: 4
   percent: 33
 ---
@@ -16,14 +16,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-15)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 2 verified. Phase 3 requires a separate decision.
+**Current focus:** Phase 3 authorised for planning, audit and implementation.
 
 ## Current Position
 
-Phase: 2 of 6 (Native App Skeleton and Tests)
-Plan: 2 of 2 complete in current phase
-Status: Unsigned local build and offscreen verification complete.
-Last activity: 2026-12-15 — 22 Swift tests, 270 helper cases, 34 PNGs and a single successful read-only status check. No deployment.
+Phase: 3 of 6 (Password Storage)
+Plan: 0 of 2 complete in current phase
+Status: Planning. Require independent plan review before implementation.
+Last activity: 2026-12-15 — Confirmed the helper's service, account source and cache boundary.
 
 Phase progress: [███░░░░░░░] 2/6 (33%)
 
@@ -41,7 +41,7 @@ Total plans completed: 4 across two phases.
 
 ### Pending Todos
 
-- Flashing is an owner action. Never upload the dummy build. Await separate approval before Phase 3.
+- Complete the plan review, implement the two approved plans, use mocks only and stop before Phase 4.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 4 across two phases.
 ## Session Continuity
 
 Last session: 2026-12-15
-Stopped at: Phase 2 complete. Phase 3 not started.
-Resume file: .planning/ROADMAP.md
+Current position: Phase 3 planning.
+Resume file: .planning/phases/03-password-storage/03-CONTEXT.md

@@ -53,10 +53,14 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 **Depends on**: Phase 2
 **Requirements**: PASS-01, PASS-02
 **Success Criteria** (what must be TRUE):
-  1. Users confirm a masked SwiftUI `SecureField` entry for the effective board serial, including an override. Missing or ambiguous identity blocks saving; status alone cannot establish the account.
+  1. Users confirm a masked SwiftUI `SecureField` entry for the effective board serial, including an override. Missing or ambiguous identity blocks saving. Revalidate the helper's new `board_serial` before the write.
   2. Fake create and update checks show a direct write only to the `DashboardTouch` generic-password item for that serial. No prefill, logs, printed output, arguments, network requests or files disclose the entry.
   3. Users can distinguish saved, cancelled, denied and failed outcomes. Other items remain untouched. Fake helper reads verify compatibility across the five-second cache delay, whitespace handling and access failures without claiming login success.
-**Plans**: TBD
+**Plans**: Two sequential plans. Audit before implementation.
+
+- [ ] [03-01](phases/03-password-storage/03-01-PLAN.md) — Read-only identity, fresh validation and write-only Keychain adapter with mock coverage.
+- [ ] [03-02](phases/03-password-storage/03-02-PLAN.md) — Confirmation, lifecycle, native Password pane, renders and data-flow checks.
+
 **UI hint**: yes
 
 ### Phase 4: Finger Enrolment and Names
@@ -97,7 +101,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 |-------|----------------|--------|-----------|
 | 1. Safety Gate | 2/2 | Complete, no flash | 2026-12-15 |
 | 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
-| 3. Password Storage | 0/TBD | Not started | - |
+| 3. Password Storage | 0/2 | Planning | - |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |
 | 5. Helper at Login | 0/TBD | Not started | - |
 | 6. Distribution | 0/TBD | Not started | - |
