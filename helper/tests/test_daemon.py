@@ -2,6 +2,7 @@ import hashlib
 import hmac as hmac_mod
 import json
 import pathlib
+import subprocess
 import time
 from unittest import mock
 
@@ -182,6 +183,48 @@ def test_disconnect_revokes_pending():
     d._ser.write = mock.Mock(side_effect=OSError("private"))
     d.send_command("STATUS")
     assert d._pending is None and d._ser is None and not d.state["gate"]
+
+
+def test_ring_status_and_recovery():
+    d = make_daemon()
+    d.state.update(connected=True, sensor="ok")
+    d._probe = lambda: (False, 42, TERMINAL)
+    snapshots = []
+    for line in ["TOUCH", VECTORS["ev_line"], "ERR helper_timeout", "TOUCH",
+                 "ERR helper_timeout", "ERR typing_stopped", "ENROLL_WAIT_FINGER_1"]:
+        d.handle_line(line)
+        snapshots.append(dict(d.state))
+    result = subprocess.run(["node", str(pathlib.Path(__file__).with_name("ring_harness.cjs"))],
+                            input=json.dumps(snapshots), text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("reset", ["TOUCH", "BOOT dashtouch v proto=1", "ENROLL_WAIT_FINGER_1", None])
+def test_abort_preserves_reason_until_reset(reset):
+    d = pending()
+    d._probe = lambda: (True, 55, "/Chat")
+    d.handle_line(CHECK)
+    d.handle_line("ERR typing_stopped")
+    assert d.state["match_denial"] == "unsupported_focus" and d.state["last_match"] is None
+    d.handle_line(reset) if reset else d._on_connect()
+    assert d.state["match_denial"] is None
+
+
+def test_no_exchange_in_sinks(capsys):
+    d = pending()
+    before = len(d.events), d.state["event_seq"]
+    d.handle_line(CHECK)
+    d.handle_line(NEXT)
+    assert before == (len(d.events), d.state["event_seq"])
+    d._probe = mock.Mock(side_effect=RuntimeError("SENTINEL"))
+    d.handle_line("CHECK " + "cb" * 16)
+    for line in ["EV SENTINEL", "CHECK SENTINEL", "PW SENTINEL", "CONTINUE SENTINEL",
+                 "ERR typing_stopped SENTINEL", "TYPED SENTINEL", "SENTINEL"]:
+        d.handle_line(line)
+    output = repr((d.state, d.events, capsys.readouterr()))
+    for text in ["SENTINEL", TERMINAL, "pw123", "CHECK", "CONTINUE", "PW ", "EV ",
+                 bytes(range(16)).hex(), *(b.decode().strip() for b in d._ser.written)]:
+        assert text not in output
 
 
 def make_unconfigured_daemon():
