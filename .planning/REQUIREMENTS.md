@@ -42,4 +42,22 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 
 ## Traceability
 
-To be assigned in the roadmap. All requirements start pending.
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| SAFE-01 | Phase 1 | Pending |
+| SAFE-02 | Phase 1 | Pending |
+| SAFE-03 | Phase 1 | Pending |
+| SAFE-04 | Phase 1 | Pending |
+| MENU-01 | Phase 2 | Pending |
+| STAT-01 | Phase 2 | Pending |
+| STAT-02 | Phase 2 | Pending |
+| PREF-01 | Phase 2 | Pending |
+| TEST-01 | Phase 2 | Pending |
+| PASS-01 | Phase 3 | Pending |
+| PASS-02 | Phase 3 | Pending |
+| FING-01 | Phase 4 | Pending |
+| FING-02 | Phase 4 | Pending |
+| AUTO-01 | Phase 5 | Pending |
+| DIST-01 | Phase 6 | Pending |
+
+Coverage: 15/15 v1 requirements mapped exactly once in the [roadmap](ROADMAP.md).
