@@ -1,10 +1,10 @@
 ---
 gsd_state_version: '1.0'
-status: planning
+status: planned
 progress:
   total_phases: 6
   completed_phases: 1
-  total_plans: 2
+  total_plans: 4
   completed_plans: 2
   percent: 17
 ---
@@ -22,8 +22,8 @@ See: .planning/PROJECT.md (updated 2026-12-15)
 
 Phase: 2 of 6 (Native App Skeleton and Tests)
 Plan: 0 of 2 completed in current phase
-Status: Phase 1 verified with fakes; Phase 2 planning only.
-Last activity: 2026-12-15 — 270 helper tests, 40 firmware host checks and the example-key ESP32-S3 compile passed. No flash.
+Status: Phase 1 verified with fakes; Phase 2 planned, execution not authorised.
+Last activity: 2026-12-15 — Planned the menu, live read-only card, Settings and isolated tests after 270 helper tests, 40 firmware checks and an example-key ESP32-S3 compile passed. No flash.
 
 Phase progress: [██░░░░░░░░] 1/6 (17%)
 
@@ -51,5 +51,5 @@ Total plans completed: 2. Both belong to Phase 1.
 ## Session Continuity
 
 Last session: 2026-12-15
-Current position: Phase 1 complete. Phase 2 planning only.
-Resume file: .planning/phases/02-native-app-skeleton-and-tests/02-CONTEXT.md
+Stopped at: Phase 1 complete. Phase 2 planned only.
+Resume file: .planning/phases/02-native-app-skeleton-and-tests/02-01-PLAN.md
