@@ -1,0 +1,81 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class StatusStore {
+    private(set) var snapshot: StatusSnapshot?
+    private(set) var lastSuccess: Date?
+    private(set) var isRefreshing = false
+    private(set) var failed = false
+
+    private let fetch: @Sendable () async throws -> StatusSnapshot
+    private let now: @MainActor () -> Date
+    private let wait: @MainActor (Duration) async throws -> Void
+    @ObservationIgnored private(set) var request: Task<Void, Never>?
+    @ObservationIgnored private(set) var polling: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var tickRequest = false
+    @ObservationIgnored private var stopped = false
+
+    init(fetch: @escaping @Sendable () async throws -> StatusSnapshot,
+         now: @escaping @MainActor () -> Date = { Date() },
+         wait: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.fetch = fetch
+        self.now = now
+        self.wait = wait
+    }
+
+    func refresh() { startRequest(fromTick: false) }
+
+    private func startRequest(fromTick: Bool) {
+        guard !stopped, request == nil else { return }
+        tickRequest = fromTick
+        isRefreshing = true
+        request = Task { [weak self, fetch, generation] in
+            guard !Task.isCancelled else { return }
+            let result: StatusSnapshot?
+            do { result = try await fetch() } catch { result = nil }
+            guard let self, self.generation == generation else { return }
+            if let result {
+                self.snapshot = result
+                self.lastSuccess = self.now()
+            }
+            self.failed = result == nil
+            self.request = nil
+            self.isRefreshing = false
+        }
+    }
+
+    func setMenuOpen(_ open: Bool) {
+        guard open else {
+            polling?.cancel()
+            polling = nil
+            // Launch and explicit Refresh still update the closed menu's icon.
+            if tickRequest { cancelRequest() }
+            return
+        }
+        guard !stopped, polling == nil else { return }
+        refresh()
+        polling = Task { [weak self, wait] in
+            while !Task.isCancelled {
+                do { try await wait(.seconds(5)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.startRequest(fromTick: true)
+            }
+        }
+    }
+
+    func stop() {
+        stopped = true
+        polling?.cancel()
+        polling = nil
+        cancelRequest()
+    }
+
+    private func cancelRequest() {
+        generation += 1
+        request?.cancel()
+        request = nil
+        isRefreshing = false
+    }
+}
