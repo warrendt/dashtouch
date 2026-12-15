@@ -44,6 +44,10 @@ private actor FingerHTTP {
 
     init(_ initial: StatusSnapshot = FingerHarness.status()) { current = initial }
 
+    static func inert(_ store: StatusStore) -> FingersModel {
+        FingersModel(store: store, begin: { _ in XCTFail("Unexpected mutation session"); throw CancellationError() })
+    }
+
     static func status(_ slots: [Int] = [], labels: [Int: String] = [:], cap: Int? = 200,
                        seq: Int? = 10, stage: FingerStage = .idle, paused: Bool = false,
                        connected: Bool = true, serial: String? = "Demo-Board") -> StatusSnapshot {

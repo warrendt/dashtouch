@@ -1,6 +1,13 @@
 import Foundation
 
 extension StatusSnapshot {
+    var enrolledReading: Reading {
+        guard connected, !portProblem, let fingers else {
+            return Reading(name: "Enrolled", value: "Unknown", condition: .neutral)
+        }
+        return Reading(name: "Enrolled", value: fingers.countText, condition: .good)
+    }
+
     var deviceReading: Reading {
         if portProblem { return Reading(name: "Device", value: "Multiple boards", condition: .warning) }
         return Reading(name: "Device", value: connected ? "Connected" : "Not connected",
@@ -59,8 +66,9 @@ extension CardReading {
             return Self(state: .unavailable, badge: "Unavailable", subtitle: "Helper unavailable. Start it, then refresh.",
                         rows: [], checked: nil, refreshing: refreshing, failed: true)
         }
-        let rows = [snapshot.deviceReading, snapshot.sensorReading, snapshot.typingReading]
+        var rows = [snapshot.deviceReading, snapshot.sensorReading, snapshot.typingReading]
         let healthy = rows.allSatisfy { $0.condition == .good }
+        rows.append(snapshot.enrolledReading)
         var subtitle = snapshot.detail
         if failed {
             let formatter = RelativeDateTimeFormatter()

@@ -97,6 +97,9 @@ bundle() {
         for state in empty ready identity-blocked saving saved denied error long-board confirmation; do
             set -- "$@" "password-$state-light.png" "password-$state-dark.png"
         done
+        for state in empty named unnamed full count place lift second success failure timeout rename delete; do
+            set -- "$@" "fingers-$state-light.png" "fingers-$state-dark.png"
+        done
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
             output_file "$out/renders/$image"

@@ -3,6 +3,84 @@ import XCTest
 @testable import DashtouchCore
 
 final class EvidenceTests: XCTestCase {
+    @MainActor func testFingerListAndCountAppearances() async throws {
+        typealias H = FingerHarness
+        let names = [1: "Left thumb", 2: "Right index", 5: "Right thumb", 9: "Left index"]
+        let named = H.status([1, 2, 5, 9], labels: names)
+        for (state, reading) in [("empty", H.status()), ("named", named),
+                                  ("unnamed", H.status([1, 2, 4], labels: names)),
+                                  ("full", H.status(Array(1...200), labels: names))] {
+            let h = H(reading)
+            await h.open()
+            let form = SettingsContent(pane: .fingers, store: h.store, version: .current,
+                                       password: PasswordFixture.model(), fingers: h.model)
+            try Offscreen.capture(form, name: "fingers-\(state)", width: UI.settingsWidth,
+                                  height: SettingsPane.fingers.height)
+            XCTAssertTrue(h.sessions == 0 && h.sent.isEmpty)
+            h.model.deactivate()
+        }
+        try Offscreen.capture(StatusCard(reading: Fixtures.card(named), copy: { _ in XCTFail() }),
+                              name: "fingers-count", width: UI.cardWidth)
+    }
+
+    @MainActor func testEnrolmentAppearancesFromScriptedStages() async throws {
+        typealias H = FingerHarness
+        let h = H()
+        await h.open()
+        h.replies = [h.current, H.status(seq: 11, stage: .place), H.status(seq: 12, stage: .lift),
+                     H.status(seq: 13, stage: .second), H.status(seq: 14, stage: .enrolled(1)),
+                     H.status([1], seq: 14, stage: .enrolled(1))]
+        var captured: [String] = []
+        h.onWait = { [unowned h] in
+            let name: String
+            switch h.model.phase {
+            case .place: name = "place"
+            case .lift: name = "lift"
+            case .second: name = "second"
+            default: return
+            }
+            try Offscreen.capture(FingerSheet(model: h.model), name: "fingers-\(name)", width: UI.fingerSheetWidth)
+            captured.append(name)
+        }
+        await h.run(.enrol(1))
+        XCTAssertEqual(captured, ["place", "lift", "second"])
+        XCTAssertEqual(h.model.phase, .result(.enrolled))
+        XCTAssertTrue(h.store.reading.rows.last?.value == "1 of 200")
+        try Offscreen.capture(FingerSheet(model: h.model), name: "fingers-success", width: UI.fingerSheetWidth)
+        for (name, outcome) in [("failure", FingerResult.failure), ("timeout", .timeout)] {
+            let attempt = H()
+            await attempt.open()
+            if outcome == .failure { attempt.replies = [attempt.current, H.status(seq: 11, stage: .failed)] }
+            await attempt.run(.enrol(1))
+            await attempt.store.request?.value
+            XCTAssertEqual(attempt.model.phase, .result(outcome))
+            try Offscreen.capture(FingerSheet(model: attempt.model), name: "fingers-\(name)", width: UI.fingerSheetWidth)
+            XCTAssertTrue(attempt.sent == [.enrol(1)])
+        }
+    }
+
+    @MainActor func testRenameAndDestructiveConfirmationAppearances() async throws {
+        typealias H = FingerHarness
+        let row = FingerSlot(id: 3, label: "Right thumb")
+        let h = H(H.status([3], labels: [3: "Right thumb"]))
+        await h.open()
+        h.model.review(.delete(row))
+        try Offscreen.capture(FingerSheet(model: h.model), name: "fingers-delete", width: UI.fingerSheetWidth)
+        h.model.dismiss()
+        XCTAssertTrue(h.sent.isEmpty && h.sessions == 0)
+        h.onSend = { [unowned h] command in
+            if case .pause(let paused) = command { h.current = H.status([3], labels: [3: "Right thumb"], paused: paused) }
+        }
+        h.onWait = { try await Task.sleep(for: .seconds(120)) }
+        h.model.review(.name(row))
+        h.model.confirm()
+        try await h.until { h.model.canEdit }
+        try Offscreen.capture(FingerSheet(model: h.model), name: "fingers-rename", width: UI.fingerSheetWidth)
+        h.model.dismiss()
+        await h.model.work?.value
+        XCTAssertTrue(h.sent == [.pause(true), .pause(false)])
+    }
+
     @MainActor func testFullDestinationAndConfirmationAppearances() async throws {
         let serial = String(repeating: "Test-123", count: 8)
         let board = try XCTUnwrap(BoardAccount(serial))
@@ -10,8 +88,9 @@ final class EvidenceTests: XCTestCase {
         model.activate()
         await model.work?.value
         let pane = SettingsPane.password
-        let form = SettingsContent(pane: pane, store: StatusStore(fetch: { throw CancellationError() }),
-                                   version: .current, password: model)
+        let store = StatusStore(fetch: { throw CancellationError() })
+        let form = SettingsContent(pane: pane, store: store, version: .current, password: model,
+                                   fingers: FingerHarness.inert(store))
         try Offscreen.capture(form, name: "password-long-board", width: UI.settingsWidth, height: pane.height)
         model.deactivate()
 
@@ -34,7 +113,8 @@ final class EvidenceTests: XCTestCase {
         let version = AppVersion(version: "0.1.0", build: "1")
         let pane = SettingsPane.password
         func capture(_ model: PasswordModel, _ state: String) throws {
-            let form = SettingsContent(pane: pane, store: store, version: version, password: model)
+            let form = SettingsContent(pane: pane, store: store, version: version, password: model,
+                                       fingers: FingerHarness.inert(store))
             try Offscreen.capture(form, name: "password-\(state)", width: UI.settingsWidth, height: pane.height)
         }
 
@@ -92,16 +172,16 @@ final class EvidenceTests: XCTestCase {
         let store = StatusStore(fetch: { Fixtures.snapshot() }, now: { Fixtures.time })
         store.refresh()
         await store.request?.value
-        for pane in SettingsPane.allCases where pane != .password {
+        for pane in SettingsPane.allCases where pane != .password && pane != .fingers {
             let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.0", build: "1"),
-                                       password: PasswordFixture.model())
+                                       password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
             try Offscreen.capture(view, name: "settings-\(pane.rawValue.lowercased())",
                                   width: UI.settingsWidth, height: pane.height)
         }
     }
 
     @MainActor func testStatusCardAppearances() async throws {
-        let normal = Fixtures.snapshot()
+        let normal = FingerHarness.status([1, 2, 5])
         let cases: [(String, CardReading)] = [
             ("checking", .checking),
             ("fresh", Fixtures.card(normal)),

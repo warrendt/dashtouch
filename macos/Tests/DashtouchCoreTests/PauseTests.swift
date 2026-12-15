@@ -5,6 +5,69 @@ import XCTest
     private typealias H = FingerHarness
     private let target = FingerSlot(id: 3, label: nil)
 
+    func testRenameExistingSlotConfirmsLabelAndVerifiesBeforeResuming() async throws {
+        let h = H(H.status([3], labels: [3: "Original"]))
+        await h.open()
+        let row = try XCTUnwrap(h.model.index?.slots.first)
+        h.model.review(.name(row))
+        XCTAssertTrue(h.sent.isEmpty && h.sessions == 0)
+        var seenDuringRelease = false
+        h.onSend = { [unowned h] command in
+            switch command {
+            case .pause(true): h.current = H.status([3], labels: [3: "Original"], paused: true)
+            case .label(let id, let label): h.current = H.status([id], labels: [id: label], paused: true)
+            case .pause(false):
+                seenDuringRelease = h.model.index?.slots.first?.label == "Replacement"
+                h.current = H.status([3], labels: [3: "Replacement"])
+            default: XCTFail("Unexpected command")
+            }
+        }
+        h.onWait = { try await Task.sleep(for: .seconds(120)) }
+        h.model.confirm()
+        try await h.until { h.model.canEdit }
+        XCTAssertTrue(h.model.draft == row.label && !h.model.validName)
+        h.model.draft = "Replacement"
+        h.model.reviewName()
+        XCTAssertTrue(h.sent == [.pause(true)] && !h.model.canEdit)
+        h.model.confirmName()
+        await h.model.work?.value
+        XCTAssertTrue(h.sent == [.pause(true), .label(3, "Replacement"), .pause(false)])
+        XCTAssertTrue(seenDuringRelease && h.model.phase == .result(.renamed))
+        XCTAssertFalse(h.current.paused || h.model.releaseUnconfirmed)
+    }
+
+    func testSaveOrRenewalFailureDrainsBeforeResume() async {
+        for saving in [true, false] {
+            let h = H(H.status([3]))
+            await h.open()
+            h.onSend = { [unowned h] command in
+                if h.sent.count == 2 { throw URLError(.timedOut) }
+                if case .pause(let flag) = command { h.current = H.status([3], paused: flag) }
+            }
+            h.onWait = { [unowned h] in
+                if saving {
+                    h.model.draft = "Sample"
+                    h.model.reviewName()
+                    h.model.confirmName()
+                }
+            }
+            await h.run(.name(target))
+            let second: FingerCommand = saving ? .label(3, "Sample") : .pause(true)
+            XCTAssertTrue(h.sent == [.pause(true), second, .pause(false)])
+            XCTAssertFalse(h.model.releaseUnconfirmed || h.model.canEdit || h.current.paused)
+            XCTAssertNotEqual(h.model.phase, .result(.renamed))
+        }
+    }
+
+    func testReplacementBoardNeverReceivesReleaseOrLabel() async {
+        let h = H(H.status([3]))
+        await h.open()
+        h.onSend = { [unowned h] _ in h.current = H.status([3], paused: true, serial: "Other") }
+        await h.run(.name(target))
+        XCTAssertTrue(h.sent == [.pause(true)])
+        XCTAssertTrue(h.model.releaseUnconfirmed && !h.model.canEdit)
+    }
+
     private func editing() async -> H {
         let h = H(H.status([3]))
         await h.open()

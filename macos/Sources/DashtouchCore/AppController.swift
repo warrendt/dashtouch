@@ -4,10 +4,14 @@ import Observation
 @MainActor public final class AppController: NSObject, NSApplicationDelegate {
     private let store: StatusStore
     private let password: PasswordModel
+    private let fingers: FingersModel
+    private let termination = FingerTermination()
     private var item: NSStatusItem?
     private lazy var settings = SettingsController(
         activate: { NSApp.activate() },
-        makeWindow: { [store, password] in SettingsWindow(store: store, version: .current, password: password) }
+        makeWindow: { [store, password, fingers] in
+            SettingsWindow(store: store, version: .current, password: password, fingers: fingers)
+        }
     )
     private lazy var statusMenu = StatusMenu(
         read: { [weak self] in self?.reading ?? .checking },
@@ -22,6 +26,7 @@ import Observation
     public override init() {
         let client = StatusClient.live()
         store = StatusStore(fetch: { try await client.fetch() })
+        fingers = FingersModel(store: store, begin: { try await client.beginFingerSession(port: $0) })
         password = PasswordModel(resolve: { await client.resolve(expected: $0) }, writer: KeychainWriter.live(),
                                  refresh: { [store] in store.refresh() })
         super.init()
@@ -37,7 +42,22 @@ import Observation
         store.refresh()
     }
 
-    private var reading: CardReading { store.reading.showingSave(password.saving) }
+    private var reading: CardReading {
+        let card = store.reading.showingSave(password.saving)
+        guard let activity = fingers.activity, !card.failed else { return card }
+        return CardReading(state: .checking, badge: "In progress", subtitle: activity,
+                           rows: card.rows, checked: card.checked, refreshing: true, failed: false)
+    }
+
+    public func applicationWillResignActive(_ notification: Notification) {
+        fingers.resignActive()
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        password.deactivate()
+        let pending = termination.deferQuit(for: fingers) { sender.reply(toApplicationShouldTerminate: true) }
+        return pending ? .terminateLater : .terminateNow
+    }
 
     public func applicationWillTerminate(_ notification: Notification) {
         password.deactivate()
@@ -64,7 +84,6 @@ import Observation
         case .settings: settings.open()
         case .about: settings.open(.about)
         case .quit:
-            store.stop()
             NSApp.terminate(nil)
         }
     }

@@ -50,6 +50,17 @@ enum FingerPhase: Equatable {
         set { if canEdit { name = newValue } }
     }
     var canEdit: Bool { active && phase == .editing && !stopping }
+    var showingSheet: Bool { active && !abandoned && phase != .idle }
+    var activity: String? {
+        guard work != nil else { return nil }
+        if phase == .finishing { return "Finishing…" }
+        switch intent {
+        case .enrol: return "Enrolling a finger…"
+        case .delete: return "Deleting a finger…"
+        case .name: return phase == .saving ? "Saving the name…" : "Editing a name…"
+        case nil: return nil
+        }
+    }
     var proposedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var validName: Bool {
         guard case .name(let row) = intent else { return false }
@@ -117,12 +128,21 @@ enum FingerPhase: Equatable {
 
     func deactivate() {
         active = false
+        dismiss()
+    }
+
+    func dismiss() {
         abandoned = true
         cancel()
     }
 
+    func resignActive() {
+        if case .name = intent { dismiss() }
+    }
+
     func review(_ target: FingerIntent) {
         guard canManage, let index, target.stillValid(in: index) else { return }
+        abandoned = false
         intent = target
         reviewed = store.snapshot
         phase = .review
@@ -204,7 +224,8 @@ enum FingerPhase: Equatable {
         try checkActive()
         guard snapshot.connected else { throw FingerResult.disconnected }
         guard Self.ready(snapshot) else { throw FingerResult.changed }
-        guard snapshot.fingers != nil else { throw FingerResult.uncertain }
+        guard let index = snapshot.fingers, let sequence = index.sequence,
+              let original = reviewed.fingers?.sequence, sequence >= original else { throw FingerResult.uncertain }
         store.accept(snapshot)
         return snapshot
     }

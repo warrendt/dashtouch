@@ -43,11 +43,11 @@ final class PaneTests: XCTestCase {
         _ = NSApplication.shared
         let store = StatusStore(fetch: { throw URLError(.notConnectedToInternet) })
         let settings = SettingsWindow(store: store, version: .init(version: "1.0", build: "5"),
-                                      password: PasswordFixture.model())
+                                      password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
         let window = settings.window
         let tabs = try XCTUnwrap(window.contentViewController as? NSTabViewController)
         XCTAssertEqual(tabs.tabStyle, .toolbar)
-        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Integrations", "Password", "Advanced", "About"])
+        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Integrations", "Password", "Fingers", "Advanced", "About"])
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertFalse(window.styleMask.contains(.miniaturizable))
         var selection: SettingsPane?
@@ -63,9 +63,10 @@ final class PaneTests: XCTestCase {
             XCTAssertTrue((320...640).contains(pane.height))
             XCTAssertFalse(window.isVisible)
         }
-        tabs.selectedTabViewItemIndex = 3
+        tabs.selectedTabViewItemIndex = 4
         XCTAssertEqual(selection, .advanced)
         XCTAssertEqual(window.title, "Advanced")
+        await store.request?.value
         XCTAssertNil(store.polling)
         XCTAssertNil(store.request)
     }
@@ -73,7 +74,7 @@ final class PaneTests: XCTestCase {
     @MainActor func testRecheckAndRefreshShareOneReading() async throws {
         let store = StatusStore(fetch: { Fixtures.snapshot(gate: false) }, now: { Fixtures.time })
         let pane = SettingsContent(pane: .integrations, store: store, version: .current,
-                                   password: PasswordFixture.model())
+                                   password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
         pane.store.refresh()
         let first = store.request
         store.refresh()
@@ -81,7 +82,7 @@ final class PaneTests: XCTestCase {
         XCTAssertEqual(store.request, first)
         await first?.value
         XCTAssertEqual(pane.store.reading, store.reading)
-        XCTAssertEqual(pane.store.reading.rows.last?.value, "Chunk checks unconfirmed")
+        XCTAssertEqual(pane.store.reading.rows.first { $0.name == "Typing" }?.value, "Chunk checks unconfirmed")
         XCTAssertNil(store.polling)
     }
 
@@ -89,7 +90,7 @@ final class PaneTests: XCTestCase {
         _ = NSApplication.shared
         let store = StatusStore(fetch: { throw URLError(.notConnectedToInternet) })
         let model = PasswordFixture.model()
-        let settings = SettingsWindow(store: store, version: .current, password: model)
+        let settings = SettingsWindow(store: store, version: .current, password: model, fingers: FingerHarness.inert(store))
         XCTAssertNil(model.work)
         settings.select(.password)
         await model.work?.value
@@ -110,5 +111,37 @@ final class PaneTests: XCTestCase {
         await model.work?.value
         XCTAssertTrue(model.isEmpty && model.canEdit && model.result == nil)
         settings.select(.general)
+    }
+
+    @MainActor func testFingerEditorReleasesOnEveryPresentationExit() async throws {
+        _ = NSApplication.shared
+        for exit in ["navigation", "close", "dismiss", "focus"] {
+            let h = FingerHarness(FingerHarness.status([3]))
+            let settings = SettingsWindow(store: h.store, version: .current, password: PasswordFixture.model(),
+                                          fingers: h.model)
+            XCTAssertFalse(h.model.active)
+            XCTAssertEqual(h.reads, 0)
+            settings.select(.fingers)
+            await h.store.request?.value
+            XCTAssertTrue(h.sent.isEmpty && h.sessions == 0)
+            h.onSend = { [unowned h] command in
+                if case .pause(let flag) = command { h.current = FingerHarness.status([3], paused: flag) }
+            }
+            h.onWait = { try await Task.sleep(for: .seconds(120)) }
+            h.model.review(.name(FingerSlot(id: 3, label: nil)))
+            h.model.confirm()
+            try await h.until { h.model.canEdit }
+            switch exit {
+            case "navigation": settings.select(.about)
+            case "close": NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: settings.window)
+            case "focus": h.model.resignActive()
+            default: h.model.dismiss()
+            }
+            XCTAssertFalse(h.model.canEdit)
+            await h.model.work?.value
+            XCTAssertTrue(h.sent == [.pause(true), .pause(false)])
+            XCTAssertFalse(h.model.releaseUnconfirmed || settings.window.isVisible)
+            XCTAssertEqual(h.model.phase, .idle)
+        }
     }
 }

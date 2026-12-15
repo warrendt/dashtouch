@@ -21,7 +21,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(hosted.count, 1)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(hosted.first).frame.width, 310)
         let card = try XCTUnwrap(menu.menu.items.first?.view as? NSHostingView<StatusCard>)
-        XCTAssertEqual(card.rootView.reading.rows.map(\.value), ["Not connected", "Not checked", "Unavailable"])
+        XCTAssertEqual(card.rootView.reading.rows.map(\.value), ["Not connected", "Not checked", "Unavailable", "Unknown"])
         menu.menuDidClose(menu.menu)
         XCTAssertEqual(visibility, [true, false])
         let quit = try XCTUnwrap(menu.menu.items.last)
@@ -70,9 +70,20 @@ final class MenuTests: XCTestCase {
         for code in ["secure_input_off", "unsupported_focus", "unavailable", "stopped", "synthetic-private"] {
             let reading = Fixtures.card(Fixtures.snapshot(denial: code))
             XCTAssertEqual(reading.state, .attention)
-            XCTAssertFalse(reading.rows.last!.value.contains(code))
+            XCTAssertFalse(reading.rows.first { $0.name == "Typing" }!.value.contains(code))
             XCTAssertTrue(reading.subtitle.contains("partial input"))
         }
+    }
+
+    @MainActor func testEnrolledCountUsesOnlyOccupiedSlotsAndNeverIncludesLabels() async {
+        let snapshot = FingerHarness.status([3, 7], labels: [3: "Marker", 8: "Orphan"])
+        let card = Fixtures.card(snapshot)
+        XCTAssertEqual(card.rows.first { $0.name == "Enrolled" }?.value, "2 of 200")
+        XCTAssertFalse(String(describing: card).contains("Marker"))
+        XCTAssertEqual(Fixtures.card(FingerHarness.status()).rows.last?.value, "0 of 200")
+        XCTAssertEqual(Fixtures.card(Fixtures.snapshot()).rows.last?.value, "Unknown")
+        XCTAssertEqual(Fixtures.card(snapshot, failed: true).badge, "Stale")
+        XCTAssertEqual(Fixtures.card(FingerHarness.status([1], connected: false)).rows.last?.value, "Unknown")
     }
 
     func testRefreshFailureKeepsReadingsButNeverLooksFresh() {

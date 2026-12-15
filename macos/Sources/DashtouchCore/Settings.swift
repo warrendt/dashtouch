@@ -5,6 +5,7 @@ enum SettingsPane: String, CaseIterable {
     case general = "General"
     case integrations = "Integrations"
     case password = "Password"
+    case fingers = "Fingers"
     case advanced = "Advanced"
     case about = "About"
 
@@ -13,6 +14,7 @@ enum SettingsPane: String, CaseIterable {
         case .general: "gearshape"
         case .integrations: "puzzlepiece.extension"
         case .password: "lock.fill"
+        case .fingers: "touchid"
         case .advanced: "slider.horizontal.3"
         case .about: "info.circle"
         }
@@ -23,6 +25,7 @@ enum SettingsPane: String, CaseIterable {
         case .general: UI.minHeight
         case .integrations: UI.minHeight + UI.xxxl + UI.xl
         case .password: UI.passwordHeight
+        case .fingers: UI.fingersHeight
         case .advanced: UI.minHeight + UI.xxxl
         case .about: UI.minHeight
         }
@@ -63,16 +66,18 @@ enum SettingsPane: String, CaseIterable {
     let window: NSWindow
     private let tabs: ToolbarTabs
     private let password: PasswordModel
+    private let fingers: FingersModel
     var onSelect: ((SettingsPane) -> Void)?
 
-    init(store: StatusStore, version: AppVersion, password: PasswordModel) {
+    init(store: StatusStore, version: AppVersion, password: PasswordModel, fingers: FingersModel) {
         self.password = password
+        self.fingers = fingers
         let tabs = ToolbarTabs()
         self.tabs = tabs
         tabs.tabStyle = .toolbar
         tabs.transitionOptions = []
         for pane in SettingsPane.allCases {
-            let view = SettingsContent(pane: pane, store: store, version: version, password: password)
+            let view = SettingsContent(pane: pane, store: store, version: version, password: password, fingers: fingers)
             let controller = NSHostingController(rootView: view)
             controller.title = pane.rawValue
             let tab = NSTabViewItem(viewController: controller)
@@ -101,6 +106,7 @@ enum SettingsPane: String, CaseIterable {
 
     private func apply(_ pane: SettingsPane) {
         if pane == .password { password.activate() } else { endPasswordEditing() }
+        if pane == .fingers { fingers.activate() } else if fingers.active { fingers.deactivate() }
         window.title = pane.rawValue
         let size = NSSize(width: UI.settingsWidth, height: min(UI.maxHeight, max(UI.minHeight, pane.height)))
         let top = window.frame.maxY
@@ -115,7 +121,10 @@ enum SettingsPane: String, CaseIterable {
         window.endEditing(for: nil)
     }
 
-    func windowWillClose(_ notification: Notification) { endPasswordEditing() }
+    func windowWillClose(_ notification: Notification) {
+        endPasswordEditing()
+        fingers.deactivate()
+    }
 
     func present(_ pane: SettingsPane) {
         select(pane)

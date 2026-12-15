@@ -9,6 +9,8 @@ enum FingerStage: Equatable, Sendable {
     case idle, place, lift, second, enrolled(Int), failed, deleted(Int), deleteFailed(Int), unknown
 
     init(_ raw: String?) {
+        // Earlier helpers kept the device's failure detail. Never display it.
+        if raw?.hasPrefix("ENROLL_FAIL ") == true { self = .failed; return }
         switch raw {
         case "": self = .idle
         case "ENROLL_WAIT_FINGER_1": self = .place
@@ -35,8 +37,13 @@ struct FingerInventory: Equatable, Sendable {
     let sequence: Int?
     let stage: FingerStage
 
+    var countText: String {
+        if let capacity { return "\(slots.count) of \(capacity)" }
+        return String(slots.count)
+    }
+
     var freeSlot: Int? {
-        guard let capacity, capacity > 0 else { return nil }
+        guard let capacity, capacity > 0, slots.count < capacity else { return nil }
         let used = Set(slots.map(\.id))
         return (1...min(capacity, 200)).first { !used.contains($0) }
     }

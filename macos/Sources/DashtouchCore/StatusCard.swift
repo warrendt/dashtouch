@@ -7,6 +7,7 @@ enum UI {
     static let barIcon: CGFloat = 18, pillHeight: CGFloat = 18, row: CGFloat = 22
     static let settingsWidth: CGFloat = 540, minHeight: CGFloat = 320, maxHeight: CGFloat = 640
     static let passwordWidth: CGFloat = 280, passwordHeight: CGFloat = 384
+    static let fingersHeight: CGFloat = 462, fingerSheetWidth: CGFloat = 420
     static let aboutIcon: CGFloat = 92, aboutRadius: CGFloat = 16
 }
 

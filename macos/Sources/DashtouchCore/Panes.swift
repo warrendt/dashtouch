@@ -28,13 +28,15 @@ struct SettingsContent: View {
     let store: StatusStore
     let version: AppVersion
     let password: PasswordModel
+    let fingers: FingersModel
 
     var body: some View {
         Group {
             switch pane {
             case .general: Form { general }
             case .integrations: Form { integrations }
-            case .password: PasswordPane(model: password)
+            case .password: PasswordPane(model: password).disabled(fingers.work != nil)
+            case .fingers: FingersPane(model: fingers).disabled(password.saving)
             case .advanced: Form { advanced }
             case .about: Form { about }
             }
