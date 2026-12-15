@@ -2,9 +2,7 @@
 
 ## Overview
 
-The [Safety Gate decision](phases/01-safety-gate/01-CONTEXT.md) takes priority over the native app. The [helper and firmware review](research/SUMMARY.md) identifies one reliable intervention: withhold the password reply before sending it. Once the board accepts a reply, the Mac cannot bind its USB keyboard output to a field or recall it if focus moves.
-
-**Decision before adoption:** The proposed gate disables previously working fingerprint-triggered password typing, even at legitimate prompts. Warren must explicitly accept that loss or hold rollout. Secure input and foreground identity alone never authorise production typing. Saving a password later does not enable it.
+The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlock. Require secure input and a recognised foreground process, then recheck before small chunks on updated firmware. The [helper and firmware review](research/SUMMARY.md) explains why this lowers rather than eliminates wrong-field risk.
 
 ## Phases
 
@@ -20,19 +18,18 @@ The [Safety Gate decision](phases/01-safety-gate/01-CONTEXT.md) takes priority o
 Acceptance criteria describe future checks, not results. Follow [project constraints](PROJECT.md): synthetic inputs, mocks and isolated storage only. Keep temporary files, builds, test output and screenshots in the brief's external scratch folder. No home writes, real secrets, signed-in GUI automation, paid resources or Apple agreements. For changes in Phases 3–5, preview scope without secrets, confirm once, run one operation at a time, report the result and refresh ([design spec §9](../docs/design/MACOS-UI-SPEC.md)).
 
 ### Phase 1: Safety Gate
-**Goal**: A fingerprint match cannot trigger an unbound password reply, including at startup or after reconnect with no app running.
+**Goal**: Guard fingerprint unlock independently of the menu app and stop further output when the observed authentication context changes.
 **Depends on**: Nothing
 **Requirements**: SAFE-01, SAFE-02, SAFE-03, SAFE-04
 **Success Criteria** (what must be TRUE):
-  1. Fake cases show refusal unless secure event input is active and the foreground system authentication context is verified in the active session. Ordinary apps, ambiguous Terminal prompts, stale or missing evidence, errors and focus changes all deny.
-  2. Even favourable snapshots for loginwindow, SecurityAgent, lock or screensaver, and verified local sudo in a secure terminal yield no encrypted password reply and no password serial output on current HID. There is no retry, queued release or override.
-  3. Users see a local refusal, not a delivery success. A denied valid event consumes its counter once. No credential, field content or raw event appears in output.
-  4. Repeatable fake clock, focus and transport tests distinguish pre-send silence from simulated focus loss after handoff. Authentication, replay rejection, reconnects and unrelated commands retain their expected behaviour.
-  5. The adoption decision states which typing workflows stop working and why a successful pre-send check cannot guarantee delivery. Rollout stays blocked pending explicit review.
-**Plans**: 2 sequential plans, 6 tasks. Planning only; no execution authorised.
+  1. Fakes distinguish approved authentication surfaces from ordinary apps, absent secure input and missing or changing evidence.
+  2. Updated firmware needs a fresh check before each chunk and Return. Focus change, PAUSE or lost authorisation aborts the remaining output.
+  3. A denied match consumes its counter. Status and logs explain the refusal without secrets or a misleading success.
+  4. Isolated tests and a compile-only ESP32-S3 build use synthetic data. The security note covers residual risk, old firmware and terminal ambiguity.
+**Plans**: 2 plans sharing one wire contract, helper and firmware in parallel.
 
-- [ ] Wave 1 · [01-01](phases/01-safety-gate/01-01-PLAN.md) — Refuse before encryption, assess macOS signals and keep the local refusal visible through timeout.
-- [ ] Wave 2 · [01-02](phases/01-safety-gate/01-02-PLAN.md) — After 01-01, check status and history with fakes, demonstrate the focus race and stop for an adoption decision.
+- [ ] [01-01](phases/01-safety-gate/01-01-PLAN.md) — Mac gate, refusal reporting and checkpoint handling.
+- [ ] [01-02](phases/01-safety-gate/01-02-PLAN.md) — Board checkpoints and abort handling; compile only.
 
 ### Phase 2: Native App Skeleton and Tests
 **Goal**: Users can distinguish an unavailable helper, disconnected board and sensor problem from a read-only native menu and reach one Settings window. See the [native skeleton handoff and test matrix](research/NATIVE-SKELETON.md).
@@ -85,7 +82,7 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 **Requirements**: DIST-01
 **Success Criteria** (what must be TRUE):
   1. A reviewer can verify the distributed build's Developer ID signature and notarisation against evidence for that same build.
-  2. Isolated installation and launch checks pass for that build. Missing evidence, unavailable signing prerequisites or an unresolved typing-loss decision block release; no heuristic typing fallback ships.
+  2. Isolated installation and launch checks pass for that build. Missing evidence or unavailable signing prerequisites block release. Explain remaining typing risks.
 **Plans**: TBD
 
 ## Progress
@@ -94,7 +91,7 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Safety Gate | 0/2 | Planned, on hold | - |
+| 1. Safety Gate | 0/2 | Replanned | - |
 | 2. Native App Skeleton and Tests | 0/TBD | Not started | - |
 | 3. Password Storage | 0/TBD | Not started | - |
 | 4. Finger Enrolment and Names | 0/TBD | Not started | - |

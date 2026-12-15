@@ -1,6 +1,6 @@
 ---
 gsd_state_version: '1.0'
-status: planned
+status: executing
 progress:
   total_phases: 6
   completed_phases: 0
@@ -15,15 +15,15 @@ progress:
 
 See: .planning/PROJECT.md (updated 2026-12-15)
 
-**Core value:** Prevent a fingerprint match from putting a Mac password into the wrong field.
-**Current focus:** Phase 1: Safety Gate, planning only.
+**Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
+**Current focus:** Phase 1: soft gate, isolated verification and compile only.
 
 ## Current Position
 
 Phase: 1 of 6 (Safety Gate)
 Plan: 0 of 2 completed in current phase
-Status: Planned; execution not authorised
-Last activity: 2026-12-15 — Mapped 15 requirements to six phases and planned two sequential waves for Phase 1.
+Status: Phase 1 authorised. No flash. Phase 2 planning only.
+Last activity: 2026-12-15 — Replanned after the owner chose the softer gate.
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -41,15 +41,15 @@ Total plans completed: 0. Total execution time: 0 hours. No duration or trend da
 
 ### Pending Todos
 
-- Hold at planning. Review [the helper gate](phases/01-safety-gate/01-01-PLAN.md) and [the proof and decision](phases/01-safety-gate/01-02-PLAN.md) before any separate implementation request.
+- Verify both halves in isolation; hand off flashing to the owner. Stop after Phase 2 planning.
 
 ### Blockers/Concerns
 
-- Adoption requires Warren's decision: accept loss of current HID password typing or hold rollout. No production release on secure input and foreground identity alone.
+- Secure input and process identity cannot guarantee the destination. The owner accepts this limitation and requested mid-typing checks.
 - Phase 3 needs the effective serial, absent from status. Phase 5 must distinguish registration from plist presence. Phase 6 remains blocked without permitted signing, notarisation and installation evidence.
 
 ## Session Continuity
 
 Last session: 2026-12-15
-Stopped at: Phase 1 planned. No implementation, adoption or phase transition.
+Current position: Phase 1 replanned, awaiting implementation evidence.
 Resume file: .planning/phases/01-safety-gate/01-01-PLAN.md

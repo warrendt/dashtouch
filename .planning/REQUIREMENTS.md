@@ -1,15 +1,15 @@
 # Requirements: Dashtouch for macOS
 
-**Defined:** 2026-12-15 · **Core value:** Prevent wrong-field password entry before adding the native interface.
+**Defined:** 2026-12-15 · **Core value:** Reduce wrong-field password entry while retaining fingerprint unlock.
 
 ## v1 Requirements
 
 ### Wrong-field safety gate (Phase 1, overriding the original skeleton order)
 
-- [ ] **SAFE-01**: The helper independently refuses a match unless secure event input is active and the frontmost process is a verified system authentication surface in the correct session. Missing, stale, changed or unsupported evidence, ordinary apps and ambiguous prompts all deny.
-- [ ] **SAFE-02**: The helper withholds the password response before encryption and serial delivery on denial. A secure-input flag plus process identity is insufficient to bind a USB keyboard to the intended field throughout typing. Keep unproven paths blocked, including Terminal without verified local sudo and destination binding. No retry, queued release, opt-out or app dependency.
-- [ ] **SAFE-03**: A denied valid match is consumed without reporting successful delivery. Users can distinguish a local refusal from a successful match without exposing credentials, field content or raw events. Existing authentication, replay and reconnect rules remain intact.
-- [ ] **SAFE-04**: Deterministic fake-only tests cover the decision matrix, disappearing or changing focus, timing, transport silence, no secret output, regression cases and the limit after handoff. Document the consequence for previously working HID typing before enabling any release.
+- [ ] **SAFE-01**: The helper permits verified matches only with fresh secure input and a recognised foreground authentication process. Unknown evidence, ordinary apps and errors deny.
+- [ ] **SAFE-02**: Withhold denied replies. Updated firmware rechecks through the helper before each small chunk and Return. Stop on changed focus, pause, invalid responses or timeout and wipe the pending text.
+- [ ] **SAFE-03**: A refused valid match consumes its counter. Explain local refusals without secrets. Preserve existing authentication, replay, reconnect and naming PAUSE behaviour.
+- [ ] **SAFE-04**: Prove decisions and stop paths with synthetic data, compile the board with a dummy key, and document old-board limits, remaining focus risks and manual flashing. No live checks or flashing.
 
 ### Read-only app skeleton
 
