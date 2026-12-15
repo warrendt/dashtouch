@@ -1,6 +1,6 @@
 ---
 gsd_state_version: '1.0'
-status: planning
+status: executing
 progress:
   total_phases: 6
   completed_phases: 3
@@ -22,7 +22,7 @@ See: .planning/PROJECT.md (updated 2026-12-15)
 
 Phase: 4 of 6 (Finger Enrolment and Names)
 Plan: 0 of 2 complete in current phase
-Status: Planning and independent audit before execution.
+Status: Independent plan review passed after amendments; implementation authorised.
 Last activity: 2026-12-15 — Confirmed supported finger routes, asynchronous board index and pause lifecycle.
 
 Phase progress: [█████░░░░░] 3/6 (50%)
