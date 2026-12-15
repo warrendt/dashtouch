@@ -27,9 +27,9 @@ def _hmac256(key: bytes, msg: bytes) -> bytes:
 
 
 def verify_ev(key: bytes, line: str, last_counter: int) -> EvResult:
-    m = _EV_RE.match(line.strip())
+    m = _EV_RE.fullmatch(line)
     if not m:
-        raise ProtocolError(f"malformed EV line: {line!r}", code="malformed")
+        raise ProtocolError("malformed EV line", code="malformed")
     nonce_hex, counter_s, slot_s, score_s, mac_hex = m.groups()
     canonical = f"EV {nonce_hex} {counter_s} {slot_s} {score_s}".encode()
     expect = _hmac256(key, canonical)
@@ -39,6 +39,10 @@ def verify_ev(key: bytes, line: str, last_counter: int) -> EvResult:
     if counter <= last_counter:
         raise ProtocolError(f"replayed counter {counter} <= {last_counter}", code="replay")
     return EvResult(bytes.fromhex(nonce_hex), counter, int(slot_s), int(score_s))
+
+
+def continuation(key: bytes, nonce: bytes, challenge: bytes) -> str:
+    return "CONTINUE " + _hmac256(key, b"DTCONT1" + nonce + challenge).hex()
 
 
 def derive_response_key(key: bytes, nonce: bytes) -> bytes:

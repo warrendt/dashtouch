@@ -69,4 +69,8 @@ def read_line(ser) -> str | None:
     raw = ser.readline()
     if not raw:
         return None
-    return raw.decode("utf-8", "replace").strip()
+    # A readline timeout may return a prefix. Never approve that prefix or
+    # normalise extra whitespace into a valid challenge.
+    if not raw.endswith(b"\n"):
+        return "CHECK" if raw.lstrip().upper().startswith(b"CHECK") else "ERR incomplete_frame"
+    return raw[:-1].removesuffix(b"\r").decode("utf-8", "replace")

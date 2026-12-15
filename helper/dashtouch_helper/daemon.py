@@ -7,14 +7,24 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
+from dataclasses import dataclass, field
 
 from . import keychain, protocol, safety_gate, serial_link
 from . import webui
 
 DEFAULT_SERIAL = "68EE8F6E7390"
+
+
+@dataclass(repr=False)
+class _Pending:
+    nonce: bytes
+    identity: tuple[int, str]
+    deadline: float
+    seen: set[bytes] = field(default_factory=set)
 
 
 class Daemon:
@@ -35,6 +45,8 @@ class Daemon:
         self._probe = safety_gate.native_probe
         self._clock = time.monotonic
         self._pause_requested = False
+        self._write_epoch = 0
+        self._pending = None
         # Tolerant: a fresh checkout (or a setup that never finished) has
         # nothing in the Keychain yet. Run anyway — health() surfaces the
         # gap instead of the process refusing to start.
@@ -53,7 +65,7 @@ class Daemon:
         self.state = {"connected": False, "last_line": "", "sensor": "unknown",
                       "fw": "unknown", "enroll_stage": "", "cap": "",
                       "slots_used": [], "event_seq": 0, "hmac_failures": 0,
-                      "last_match": None, "match_denial": None,
+                      "last_match": None, "match_denial": None, "gate": False,
                       # None until a SETTINGS_OK reply is seen — the page
                       # renders "reading…" (or, if it never arrives, an
                       # old-firmware notice) rather than assuming a value.
@@ -82,7 +94,9 @@ class Daemon:
         polling logic remains simple."""
         self._last_counter = 0
         self.state["connected"] = True
-        self.state.update(paused=False, last_match=None, match_denial=None)
+        self._pending = None
+        self.state.update(paused=False, last_match=None, match_denial=None, gate=False,
+                          last_line="", enroll_stage="")
         self._pause_requested = False
         # A stale pause (page reload mid-naming, or this helper itself
         # restarting) must never survive a reconnect — clear it before
@@ -130,13 +144,42 @@ class Daemon:
         return self.pairing_key is not None and self._password is not None
 
     def _deny(self, reason):
+        self._pending = None
+        if self.state["match_denial"]:
+            return
         self.state.update(last_match=None, match_denial=reason)
         self.log_event("helper", f"Typing blocked: {reason}")
+
+    def _expire(self):
+        with self._write_lock:
+            if self._pending and self._clock() >= self._pending.deadline:
+                self._deny("stopped")
+
+    def _check(self, line):
+        epoch = self._write_epoch
+        pending = self._pending
+        challenge = (bytes.fromhex(line[6:]) if re.fullmatch(r"CHECK [0-9a-f]{32}", line)
+                     else None)
+        reason = "stopped"
+        if (pending and challenge and challenge not in pending.seen
+                and self._clock() < pending.deadline and not self._paused()):
+            _, reason = safety_gate.sample(self._probe, pending.identity)
+        with self._write_lock:
+            if (reason or self._paused() or self._pending is not pending or epoch != self._write_epoch
+                    or not self.pairing_key or self._clock() >= pending.deadline):
+                self._deny(reason or "stopped")
+                self._write_locked("STOP")
+                return
+            pending.seen.add(challenge)
+            reply = protocol.continuation(self.pairing_key, pending.nonce, challenge)
+            if not self._write_locked(reply):
+                self._deny("stopped")
 
     def _paused(self):
         return self._pause_requested or self.state["paused"]
 
     def _match(self, line):
+        epoch = self._write_epoch
         # health() can refresh concurrently. Verify and encrypt with one snapshot.
         with self._credentials_lock:
             if not self._refresh_locked():
@@ -160,14 +203,23 @@ class Daemon:
         reply = protocol.encrypt_password(key, ev.nonce, password)
         _, reason = safety_gate.sample(self._probe, identity)
         with self._write_lock:
-            if reason or self._paused():
-                return self._deny(reason or "paused")
+            if reason or self._paused() or epoch != self._write_epoch:
+                return self._deny(reason or ("paused" if self._paused() else "stopped"))
+            deadline = self._clock() + 5.0
             if not self._write_locked(reply):
                 return self._deny("stopped")
+            if self.state["gate"]:
+                self._pending = _Pending(ev.nonce, identity, deadline)
             self.state["last_match"] = {"slot": ev.slot, "score": ev.score}
 
     # -- pure logic (unit-tested) ------------------------------------
     def handle_line(self, line: str) -> None:
+        if line.lstrip().upper().startswith("CHECK"):
+            return self._check(line)
+        if line.startswith(("BOOT", "TOUCH", "EV", "TYPED", "ERR", "NO_MATCH", "ENROLL_")):
+            self._pending = None
+        if line.startswith(("PW", "CONTINUE", "STOP")):
+            return
         # Event-type lines: update last_line and bump sequence number.
         # All other lines (BOOT, INDEX_OK, STATUS_OK, etc.) are logged but don't
         # update the "latest event" or trigger page re-renders.
@@ -179,6 +231,7 @@ class Daemon:
             self.state["event_seq"] += 1
 
         if line.startswith("BOOT "):
+            self.state.update(gate=False, last_line="", enroll_stage="", last_match=None, match_denial=None)
             self._last_counter = 0
             parts = line.split()
             if len(parts) >= 3:
@@ -189,6 +242,7 @@ class Daemon:
             # power-cycle" flag is now satisfied. The STATUS reply that
             # _on_connect() requests next carries the real, fresh reading.
             self.state["fp_swap_reboot_required"] = False
+            self.send_command("STATUS")
             print(f"device: {line}")
             self.log_event("device", line)
         elif line.startswith("EV "):
@@ -221,6 +275,7 @@ class Daemon:
             elif line.startswith("DELETE_OK"):
                 self.send_command("INDEX")
         elif line.startswith("STATUS_OK"):
+            self.state["gate"] = "gate=1" in line.split()
             for tok in line.split():
                 if tok.startswith("sensor="):
                     self.state["sensor"] = tok.split("=", 1)[1]
@@ -230,11 +285,15 @@ class Daemon:
                     self.state["cap"] = tok.split("=", 1)[1]
                 if tok.startswith("paused="):
                     self.state["paused"] = tok.split("=", 1)[1] == "1"
+            if self._pending and (self._paused() or not self.state["gate"]):
+                self._deny("paused" if self._paused() else "stopped")
         elif line.startswith("PAUSE_OK"):
             self.log_event("device", line)
             parts = line.split()
             if len(parts) >= 2:
                 with self._write_lock:
+                    if self._pending:
+                        self._deny("paused")
                     self.state["paused"] = parts[1] == "1"
                     if self.state["paused"]:
                         self._pause_requested = False
@@ -301,7 +360,7 @@ class Daemon:
                         self.state["settings"] = current
                     except ValueError:
                         pass
-        elif line:
+        elif is_event:
             print(f"device: {line}")
             self.log_event("device", line)
 
@@ -394,6 +453,11 @@ class Daemon:
         return rows
 
     # -- I/O ----------------------------------------------------------
+    def _disconnect_locked(self):
+        self._pending = None
+        self._ser = None
+        self.state.update(connected=False, gate=False, last_match=None)
+
     def _write_locked(self, line):
         if self._ser is None:
             return False
@@ -405,8 +469,7 @@ class Daemon:
             self._ser.flush()
             return True
         except (OSError, serial_link.serial.SerialException):
-            self._ser = None
-            self.state["connected"] = False
+            self._disconnect_locked()
             return False
 
     def send_command(self, line: str) -> None:
@@ -415,8 +478,12 @@ class Daemon:
         with self._write_lock:
             if line in ("PAUSE 1", "PAUSE 0"):
                 self._pause_requested = line == "PAUSE 1"
+                if self._pending:
+                    self._deny("paused")
             self.log_event("host", line)
             self._write_locked(line)
+            # Evidence sampled before a competing serial write may be stale.
+            self._write_epoch += 1
 
     def run_forever(self) -> None:
         url = webui.start(self)
@@ -461,28 +528,30 @@ class Daemon:
                 self.log_event("helper", f"helper listening on {port}")
                 self._on_connect()
                 while True:
-                    if self._ser is None:
+                    ser = self._ser
+                    if ser is None:
                         # A write failure elsewhere (send_command) already
                         # dropped the port and marked us disconnected; stop
                         # reading here and let the outer loop look for the
                         # board again, instead of calling read_line(None).
                         break
-                    line = serial_link.read_line(self._ser)
+                    line = serial_link.read_line(ser)
+                    self._expire()
                     if line is not None:
                         try:
                             self.handle_line(line)
-                        except Exception as e:
+                        except Exception:
                             # A bug anywhere in handle_line must not kill
                             # the daemon — under launchd's KeepAlive an
                             # uncaught exception here is a crash-loop with
                             # no diagnostic. Log it and keep reading.
-                            msg = f"error handling line {line!r}: {e}"
+                            self._deny("stopped")
+                            msg = "error handling device message"
                             print(msg, file=sys.stderr)
                             self.log_event("helper", msg)
             except (OSError, serial_link.serial.SerialException):
-                self.state["connected"] = False
                 with self._write_lock:
-                    self._ser = None
+                    self._disconnect_locked()
                 print("port lost; waiting for the board to come back...")
                 self.log_event("helper", "port lost; waiting for the board to come back...")
                 time.sleep(1.0)

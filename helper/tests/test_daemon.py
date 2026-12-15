@@ -168,6 +168,22 @@ def test_old_board_and_reconnect_have_no_pending_authority():
     assert d._ser.written[-1] == b"STOP\n"
 
 
+@pytest.mark.parametrize("suffix", [b"", b" \n", b"\t\r\n"])
+def test_serial_partial_or_padded_challenge_cannot_approve(suffix):
+    d = pending()
+    d._ser.readline = lambda: CHECK.encode() + suffix
+    d.handle_line(daemon.serial_link.read_line(d._ser))
+    assert not any(frame.startswith(b"CONTINUE") for frame in d._ser.written)
+    assert d._pending is None
+
+
+def test_disconnect_revokes_pending():
+    d = pending()
+    d._ser.write = mock.Mock(side_effect=OSError("private"))
+    d.send_command("STATUS")
+    assert d._pending is None and d._ser is None and not d.state["gate"]
+
+
 def make_unconfigured_daemon():
     """A daemon whose Keychain lookups fail, i.e. setup never finished.
 
@@ -818,7 +834,8 @@ def test_run_forever_survives_exception_in_handle_line(monkeypatch):
     with pytest.raises(RuntimeError):
         d.run_forever()
     helper_events = [e for e in d.events if e["dir"] == "helper"]
-    assert any("kaboom" in e["text"] for e in helper_events)
+    assert any("error handling device message" in e["text"] for e in helper_events)
+    assert "kaboom" not in str(helper_events)
 
 
 def test_run_forever_stops_reading_when_ser_dropped_mid_loop(monkeypatch):
