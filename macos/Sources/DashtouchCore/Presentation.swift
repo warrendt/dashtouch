@@ -1,0 +1,81 @@
+import Foundation
+
+extension StatusSnapshot {
+    var deviceReading: Reading {
+        if portProblem { return Reading(name: "Device", value: "Multiple boards", condition: .warning) }
+        return Reading(name: "Device", value: connected ? "Connected" : "Not connected",
+                       condition: connected ? .good : .warning)
+    }
+
+    var sensorReading: Reading {
+        func result(_ value: String, _ condition: Condition) -> Reading {
+            Reading(name: "Sensor", value: value, condition: condition)
+        }
+        guard connected, !portProblem else { return result("Not checked", .neutral) }
+        if rebootRequired || sensorState == "warn" { return result("Power cycle needed", .warning) }
+        if sensor == "fail" || sensorState == "bad" { return result("Not responding", .problem) }
+        if sensor == "ok", sensorState == "ok" { return result("Responding", .good) }
+        return result("Unknown", .neutral)
+    }
+
+    var typingReading: Reading {
+        func result(_ value: String, _ condition: Condition) -> Reading {
+            Reading(name: "Typing", value: value, condition: condition)
+        }
+        guard connected, !portProblem else { return result("Unavailable", .neutral) }
+        if paused { return result("Paused", .paused) }
+        if let denial {
+            let reason = switch denial {
+            case "secure_input_off": "Secure input off"
+            case "unsupported_focus": "Unsupported window"
+            case "unavailable": "Focus unverified"
+            case "paused": "Blocked while paused"
+            case "stopped": "Interrupted"
+            default: "Last attempt blocked"
+            }
+            return result(reason, .warning)
+        }
+        return gate ? result("Chunk checks supported", .good) : result("Chunk checks unconfirmed", .warning)
+    }
+
+    var detail: String {
+        if portProblem { return "Connect just one board, then refresh." }
+        if !connected { return "Connect the board, then refresh." }
+        if paused { return "Matching is paused while you edit a name." }
+        if denial != nil { return "Check focus and clear any partial input." }
+        if rebootRequired || sensorState == "warn" { return "Reconnect power to check the sensor." }
+        if sensorReading.condition == .problem { return "Check the sensor wiring, then refresh." }
+        if sensorReading.condition != .good { return "Waiting for a sensor reading." }
+        if !gate { return "The board hasn’t confirmed chunk checks." }
+        return "The helper is running on this Mac."
+    }
+}
+
+extension CardReading {
+    static func make(snapshot: StatusSnapshot?, checked: Date?, refreshing: Bool, failed: Bool,
+                     now: Date = Date()) -> Self {
+        guard let snapshot else {
+            if !failed { return .checking }
+            return Self(state: .unavailable, badge: "Unavailable", subtitle: "Helper unavailable. Start it, then refresh.",
+                        rows: [], checked: nil, refreshing: refreshing, failed: true)
+        }
+        let rows = [snapshot.deviceReading, snapshot.sensorReading, snapshot.typingReading]
+        let healthy = rows.allSatisfy { $0.condition == .good }
+        var subtitle = snapshot.detail
+        if failed {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .abbreviated
+            let age = checked.map { formatter.localizedString(for: $0, relativeTo: now) } ?? "earlier"
+            subtitle = "Refresh failed. Showing results from \(age)."
+        }
+        return Self(state: !failed && healthy ? .fresh : .attention,
+                    badge: failed ? "Stale" : healthy ? "Online" : "Attention",
+                    subtitle: subtitle, rows: rows, checked: checked, refreshing: refreshing, failed: failed)
+    }
+}
+
+extension StatusStore {
+    var reading: CardReading {
+        .make(snapshot: snapshot, checked: lastSuccess, refreshing: isRefreshing, failed: failed)
+    }
+}

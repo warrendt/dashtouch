@@ -1,9 +1,9 @@
 # Phase 2: Native app skeleton and tests
 
-**Decision:** 2026-12-15, brief 1b. Plan only. Phase 1 introduced Mac preflight, firmware checkpoint capability and local refusal reasons. Current hardware and helper deployment are unknown.
+**Decision:** 2026-12-15, brief 3 authorises both Phase 2 plans. Phase 1 introduced Mac preflight, firmware checkpoint capability and local refusal reasons. Current hardware and helper deployment are unknown.
 
 <domain>
-Build a read-only macOS 15+ menu-bar companion in a later, separately authorised session. The only helper operation is loopback GET /api/status. Preserve the existing Python and board ownership boundaries. Use the shared spec verbatim. No implementation in this planning session.
+Build a read-only macOS 15+ menu-bar companion. The only helper operation is loopback GET /api/status. Preserve the existing Python and board ownership boundaries. Use the shared spec verbatim. Build an unsigned local bundle; test offscreen with fakes. One separate read-only status parsing check is authorised if non-intrusive.
 </domain>
 
 <decisions>
