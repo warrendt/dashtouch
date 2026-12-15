@@ -2,6 +2,34 @@ import Foundation
 import XCTest
 @testable import DashtouchCore
 
+private actor FingerHTTP {
+    var posts = 0
+    var checks = 0
+    var authorisations = 0
+    func answer(_ request: URLRequest) throws -> (Data, Int) {
+        guard request.url?.host == "127.0.0.1", request.url?.port == 45678 else { throw URLError(.badURL) }
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/token"):
+            authorisations += 1
+            return (Data(#"{"token":"synthetic"}"#.utf8), 200)
+        case ("POST", "/api/enroll"):
+            posts += 1
+            XCTAssertTrue(request.value(forHTTPHeaderField: "X-DT-Token") == "synthetic")
+            return (Data(#"{"ok":true}"#.utf8), 202)
+        case ("GET", "/api/status"):
+            if posts == 1 { checks += 1 }
+            let extra = checks == 0 ? #""event_seq":2,"enroll_stage":"","slots_used":[]"# :
+                #""event_seq":3,"enroll_stage":"ENROLL_OK 1","slots_used":[1]"#
+            let body = """
+            {"connected":true,"sensor":"ok","paused":false,"fp_swap_reboot_required":false,
+             "health":[{"id":"sensor","state":"ok","ok":true}],"cap":"200",\(extra)}
+            """
+            return (Data(body.utf8), 200)
+        default: throw URLError(.unsupportedURL)
+        }
+    }
+}
+
 @MainActor final class FingerHarness: FingerSession {
     var current: StatusSnapshot
     var replies: [StatusSnapshot] = []
@@ -79,6 +107,34 @@ import XCTest
 
 @MainActor final class FingersTests: XCTestCase {
     private typealias H = FingerHarness
+
+    func testOnlyConfirmedIntentCrossesFakeHTTPAndRequiresReadAfterOK() async {
+        let http = FingerHTTP()
+        let client = StatusClient(readLink: { "http://127.0.0.1:45678/" }, transport: { try await http.answer($0) })
+        let store = StatusStore(fetch: { try await client.fetch() })
+        let model = FingersModel(store: store, begin: { try await client.beginFingerSession(port: $0) },
+                                 wait: { _ in await Task.yield() })
+        model.activate()
+        await store.request?.value
+        model.review(.enrol(1))
+        let prior = await http.authorisations
+        XCTAssertEqual(prior, 0)
+        model.confirm()
+        await model.work?.value
+        let posts = await http.posts, checks = await http.checks, auth = await http.authorisations
+        XCTAssertTrue(posts == 1 && checks == 2 && auth == 1)
+        XCTAssertEqual(model.phase, .result(.enrolled))
+    }
+
+    func testRejectedDispatchNeverRetriesEvenOnPassiveRecovery() async {
+        let h = H()
+        await h.open()
+        h.onSend = { _ in throw BoardProblem.unavailable }
+        await h.run(.enrol(1))
+        await h.store.request?.value
+        XCTAssertEqual(h.model.phase, .result(.uncertain))
+        XCTAssertTrue(h.sent == [.enrol(1)] && h.sessions == 1)
+    }
 
     func testPassivePathsNeverMutate() async throws {
         let h = H()

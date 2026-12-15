@@ -33,15 +33,49 @@ enum FingerPhase: Equatable {
     let store: StatusStore
     private let begin: @MainActor (Int) async throws -> any FingerSession
     let now: () -> ContinuousClock.Instant
-    private let wait: @MainActor (Duration) async throws -> Void
+    let wait: @MainActor (Duration) async throws -> Void
     @ObservationIgnored private var delay: Task<Void, Error>?
     private(set) var work: Task<Void, Never>?
     private(set) var active = false
     private(set) var intent: FingerIntent?
     private(set) var phase: FingerPhase = .idle
     private var reviewed: StatusSnapshot?
+    private var abandoned = false
     private(set) var stopping = false
     private(set) var releaseUnconfirmed = false
+    private var name = ""
+    private(set) var changedBoard = false
+    var draft: String {
+        get { name }
+        set { if canEdit { name = newValue } }
+    }
+    var canEdit: Bool { active && phase == .editing && !stopping }
+    var proposedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var validName: Bool {
+        guard case .name(let row) = intent else { return false }
+        let value = proposedName
+        return (1...64).contains(value.unicodeScalars.count) && value != row.label &&
+            value.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    func startEditing(_ slot: FingerSlot) {
+        name = slot.label ?? ""
+        phase = .editing
+    }
+
+    func reviewName() {
+        if canEdit && validName { phase = .reviewName }
+    }
+
+    func backToEditing() {
+        if phase == .reviewName { phase = .editing }
+    }
+
+    func confirmName() {
+        guard active, phase == .reviewName, validName else { return }
+        phase = .saving
+        delay?.cancel()
+    }
 
     init(store: StatusStore, begin: @escaping @MainActor (Int) async throws -> any FingerSession,
          now: @escaping () -> ContinuousClock.Instant = { .now },
@@ -83,6 +117,7 @@ enum FingerPhase: Equatable {
 
     func deactivate() {
         active = false
+        abandoned = true
         cancel()
     }
 
@@ -94,6 +129,7 @@ enum FingerPhase: Equatable {
     }
 
     func cancel() {
+        name = ""
         if work != nil {
             stopping = true
             phase = .finishing
@@ -110,6 +146,9 @@ enum FingerPhase: Equatable {
               let port = reviewed.originPort else { return }
         phase = .starting
         stopping = false
+        abandoned = false
+        changedBoard = false
+        releaseUnconfirmed = false
         work = Task {
             let result: FingerResult
             do {
@@ -117,7 +156,8 @@ enum FingerPhase: Equatable {
                 let session = try await begin(port)
                 try checkActive()
                 let current = try await read(session)
-                guard !current.paused, let inventory = current.fingers, inventory.sequence != nil,
+                guard !current.paused, let inventory = current.fingers, let sequence = inventory.sequence,
+                      let original = reviewed.fingers?.sequence, sequence >= original,
                       !Self.enrolling(inventory.stage), intent.stillValid(in: inventory) else {
                     throw FingerResult.changed
                 }
@@ -131,7 +171,8 @@ enum FingerPhase: Equatable {
     private func finish(_ result: FingerResult) {
         work = nil
         reviewed = nil
-        if active { phase = .result(stopping ? .cancelled : result) }
+        name = ""
+        if active && !abandoned { phase = .result(releaseUnconfirmed ? .releaseUnknown : stopping ? .cancelled : result) }
         else { phase = .idle; intent = nil }
         stopping = false
         if result != .enrolled && result != .deleted && result != .renamed { store.refresh() }
@@ -146,17 +187,23 @@ enum FingerPhase: Equatable {
         let task = Task { try await wait(duration) }
         delay = task
         defer { delay = nil }
-        try await task.value
+        do { try await task.value }
+        catch { if phase != .saving { throw error } }
         try checkActive()
     }
 
     func read(_ session: any FingerSession) async throws -> StatusSnapshot {
         try checkActive()
         let snapshot = try await session.status()
+        guard let reviewed, snapshot.boardSerial == reviewed.boardSerial,
+              snapshot.originPort == reviewed.originPort, !snapshot.portProblem,
+              snapshot.identityProblem == nil else {
+            changedBoard = true
+            throw FingerResult.changed
+        }
         try checkActive()
         guard snapshot.connected else { throw FingerResult.disconnected }
-        guard let reviewed, Self.ready(snapshot), snapshot.boardSerial == reviewed.boardSerial,
-              snapshot.originPort == reviewed.originPort else { throw FingerResult.changed }
+        guard Self.ready(snapshot) else { throw FingerResult.changed }
         guard snapshot.fingers != nil else { throw FingerResult.uncertain }
         store.accept(snapshot)
         return snapshot
@@ -167,7 +214,16 @@ enum FingerPhase: Equatable {
         guard var sequence = baseline.sequence else { throw FingerResult.uncertain }
         let enrolling: Bool
         switch target {
-        case .name: throw FingerResult.uncertain
+        case .name(let slot):
+            let lease = PauseLease(session: session, owner: self, slot: slot)
+            let outcome: FingerResult
+            do { outcome = try await lease.edit() }
+            catch let reason as FingerResult { outcome = reason }
+            catch { outcome = .pauseFailed }
+            phase = .finishing
+            name = ""
+            releaseUnconfirmed = !(await lease.release())
+            return outcome
         case .enrol(let slot):
             enrolling = true
             try await session.send(.enrol(slot))
@@ -188,6 +244,7 @@ enum FingerPhase: Equatable {
             // The board's INDEX_OK arrives separately, without incrementing
             // event_seq. Always require a GET *after* the matching result.
             if acknowledged {
+                if next > sequence && inventory.stage != .idle { throw FingerResult.uncertain }
                 let occupied = inventory.slots.contains { $0.id == target.slot }
                 if occupied == enrolling { return enrolling ? .enrolled : .deleted }
             }
