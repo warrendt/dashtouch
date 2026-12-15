@@ -1,8 +1,10 @@
 #pragma once
 #include <Arduino.h>
 
-void linkBuildEv(uint16_t slot, uint16_t score, char* out, size_t outLen);
-bool linkDecryptPw(const char* line, char* pwOut, size_t pwLen);
+bool linkBuildEv(uint16_t slot, uint16_t score, char* out, size_t outLen);
+size_t linkDecryptPw(const char* line, char* pwOut, size_t pwLen);
+bool linkApproved(const char* line, const uint8_t* challenge);
+void linkFinish();
 void linkHandleCommand(const String& line);
 bool linkSelfTest();
 

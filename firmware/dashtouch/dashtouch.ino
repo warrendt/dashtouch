@@ -8,6 +8,8 @@
 #include "led.h"
 #include "link.h"
 #include "settings.h"
+#include "typing_gate.h"
+#include "esp_random.h"
 
 HardwareSerial FingerSerial(1);
 R503 Sensor;
@@ -124,51 +126,49 @@ static void doDelete(uint16_t slot) {
 }
 
 // ----------------------------------------------------------------- match
-// After a match: emit EV, wait up to 3000 ms for a valid PW line, type it.
+struct MatchIO {
+  uint32_t now() { return millis(); }
+  int read() { return Serial.available() ? Serial.read() : -1; }
+  void idle() { delay(1); }
+  size_t decrypt(const char* line, char* out, size_t n) { return linkDecryptPw(line, out, n); }
+  bool random(uint8_t* challenge) {
+    esp_fill_random(challenge, 16); // void API; gate rejects zero and repeated results
+    return true;
+  }
+  void request(const uint8_t* challenge) {
+    char encoded[33];
+    typing::hex(challenge, 16, encoded);
+    Serial.printf("CHECK %s\n", encoded);
+    typing::wipe(encoded);
+    Serial.flush();
+  }
+  bool approved(const char* line, const uint8_t* challenge) { return linkApproved(line, challenge); }
+  bool write(uint8_t c) { return Keyboard.write(c) == 1; }
+  void finish() { linkFinish(); }
+};
+
 static void handleMatch(uint16_t slot, uint16_t score) {
   char ev[192];
-  linkBuildEv(slot, score, ev, sizeof(ev));
+  if (!linkBuildEv(slot, score, ev, sizeof(ev))) {
+    typing::wipe(ev);
+    Serial.println("ERR typing_stopped");
+    return;
+  }
   Serial.println("TOUCH");
   Serial.println(ev);
+  typing::wipe(ev);
   Serial.flush();
 
-  char pw[128];
-  bool typed = false;
-  bool answered = false;
-  uint32_t deadline = millis() + 3000;
-  String buf;
-  while (millis() < deadline && !answered) {
-    while (Serial.available()) {
-      char c = (char)Serial.read();
-      if (c == '\n') {
-        buf.trim();
-        if (buf.startsWith("PW ")) {
-          answered = true;
-          if (linkDecryptPw(buf.c_str(), pw, sizeof(pw))) {
-            Keyboard.print(pw);
-            if (settingsPressEnter()) Keyboard.write('\n');
-            memset(pw, 0, sizeof(pw));  // wipe
-            typed = true;
-          }
-        }
-        buf = "";
-      } else if (c != '\r') {
-        buf += c;
-      }
-    }
-    delay(5);
-  }
-
-  if (typed) {
+  MatchIO io;
+  typing::Result result = typing::run(io, settingsPressEnter());
+  if (result == typing::Result::Complete) {
     Serial.println("TYPED");
     ledSet(DT_LED_MATCH);
     delay(DT_RESULT_HOLD_MS);
     ledSet(DT_LED_IDLE);
-  } else if (answered) {
-    Serial.println("ERR bad_response");
-    ledSet(DT_LED_HELPER_WAIT);  // yellow: the Mac side is the problem
   } else {
-    Serial.println("ERR helper_timeout");
+    Serial.println(result == typing::Result::Timeout ? "ERR helper_timeout" :
+                   result == typing::Result::BadResponse ? "ERR bad_response" : "ERR typing_stopped");
     ledSet(DT_LED_HELPER_WAIT);
   }
   Serial.flush();

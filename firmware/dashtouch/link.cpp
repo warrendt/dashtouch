@@ -1,4 +1,5 @@
 #include "link.h"
+#include "typing_gate.h"
 #include "config.h"
 #include "secrets.h"
 #include "vectors.h"
@@ -31,57 +32,81 @@ static uint32_t s_pauseDeadline = 0;
 // deaf. See docs/protocol.md.
 static const uint32_t kPauseTimeoutMs = 90000;
 
-static void hmac256(const uint8_t* key, size_t klen,
+static bool hmac256(const uint8_t* key, size_t klen,
                     const uint8_t* msg, size_t mlen, uint8_t out[32]) {
   const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-  mbedtls_md_hmac(info, key, klen, msg, mlen, out);
+  return info && mbedtls_md_hmac(info, key, klen, msg, mlen, out) == 0;
 }
 
-static void toHex(const uint8_t* in, size_t n, char* out) {
-  static const char* d = "0123456789abcdef";
-  for (size_t i = 0; i < n; i++) {
-    out[2 * i] = d[in[i] >> 4];
-    out[2 * i + 1] = d[in[i] & 0xf];
-  }
-  out[2 * n] = 0;
+void linkFinish() {
+  s_evPending = false;
+  typing::wipe(s_lastNonce);
+}
+
+bool linkApproved(const char* line, const uint8_t* challenge) {
+  return typing::verify(line, s_lastNonce, challenge,
+    [](const uint8_t* msg, size_t len, uint8_t* out) {
+      return hmac256(PAIRING_KEY, 32, msg, len, out);
+    });
 }
 
 static int fromHex(const char* in, uint8_t* out, size_t maxN) {
   size_t len = strlen(in);
   if (len % 2 || len / 2 > maxN) return -1;
   for (size_t i = 0; i < len / 2; i++) {
-    char b[3] = {in[2 * i], in[2 * i + 1], 0};
-    out[i] = (uint8_t)strtoul(b, nullptr, 16);
+    auto digit = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      return -1;
+    };
+    int hi = digit(in[2*i]), lo = digit(in[2*i+1]);
+    if (hi < 0 || lo < 0) return -1;
+    out[i] = uint8_t(hi * 16 + lo);
   }
   return (int)(len / 2);
 }
 
-void linkBuildEv(uint16_t slot, uint16_t score, char* out, size_t outLen) {
+bool linkBuildEv(uint16_t slot, uint16_t score, char* out, size_t outLen) {
+  linkFinish();
   esp_fill_random(s_lastNonce, sizeof(s_lastNonce));
+  const uint8_t zero[16]{};
+  if (!memcmp(s_lastNonce, zero, 16)) return false;
   s_counter++;
   s_evPending = true;
 
   char nonceHex[33];
-  toHex(s_lastNonce, 16, nonceHex);
+  typing::hex(s_lastNonce, 16, nonceHex);
   char canonical[96];
   snprintf(canonical, sizeof(canonical), "EV %s %lu %u %u",
            nonceHex, (unsigned long)s_counter, slot, score);
-  uint8_t mac[32];
-  hmac256(PAIRING_KEY, 32, (const uint8_t*)canonical, strlen(canonical), mac);
-  char macHex[65];
-  toHex(mac, 32, macHex);
-  snprintf(out, outLen, "%s %s", canonical, macHex);
+  typing::Bytes<32> mac;
+  bool ok = hmac256(PAIRING_KEY, 32, (const uint8_t*)canonical, strlen(canonical), mac.data);
+  if (ok) {
+    char macHex[65];
+    typing::hex(mac.data, 32, macHex);
+    int n = snprintf(out, outLen, "%s %s", canonical, macHex);
+    ok = n > 0 && size_t(n) < outLen;
+    typing::wipe(macHex);
+  }
+  typing::wipe(nonceHex);
+  typing::wipe(canonical);
+  if (!ok) linkFinish();
+  return ok;
 }
 
-static void deriveResponseKey(const uint8_t nonce[16], uint8_t out[32]) {
+static bool deriveResponseKey(const uint8_t nonce[16], uint8_t out[32]) {
   uint8_t msg[21];
   memcpy(msg, "DTPW1", 5);
   memcpy(msg + 5, nonce, 16);
-  hmac256(PAIRING_KEY, 32, msg, sizeof(msg), out);
+  bool ok = hmac256(PAIRING_KEY, 32, msg, sizeof(msg), out);
+  typing::wipe(msg);
+  return ok;
 }
 
-bool linkDecryptPw(const char* line, char* pwOut, size_t pwLen) {
+size_t linkDecryptPw(const char* line, char* pwOut, size_t pwLen) {
   if (!s_evPending) return false;
+  s_evPending = false;
   // Parse: PW <gcmnonce_hex24> <ct_hex>
   if (strncmp(line, "PW ", 3) != 0) return false;
   const char* p = line + 3;
@@ -91,41 +116,41 @@ bool linkDecryptPw(const char* line, char* pwOut, size_t pwLen) {
   char gcmHex[25];
   memcpy(gcmHex, p, 24);
   gcmHex[24] = 0;
-  uint8_t gcmNonce[12];
-  if (fromHex(gcmHex, gcmNonce, sizeof(gcmNonce)) != 12) return false;
+  typing::Bytes<12> gcmNonce;
+  int decoded = fromHex(gcmHex, gcmNonce.data, 12);
+  typing::wipe(gcmHex);
+  if (decoded != 12) return 0;
 
-  uint8_t ctbuf[192];
-  int ctLen = fromHex(sp + 1, ctbuf, sizeof(ctbuf));
+  typing::Bytes<192> ctbuf;
+  int ctLen = fromHex(sp + 1, ctbuf.data, sizeof(ctbuf.data));
   if (ctLen < 17) return false;  // at least 1 byte + 16-byte tag
   size_t ptLen = ctLen - 16;
   if (ptLen >= pwLen) return false;
 
-  uint8_t key[32];
-  deriveResponseKey(s_lastNonce, key);
+  typing::Bytes<32> key;
+  if (!deriveResponseKey(s_lastNonce, key.data)) return 0;
 
   mbedtls_gcm_context g;
   mbedtls_gcm_init(&g);
-  mbedtls_gcm_setkey(&g, MBEDTLS_CIPHER_ID_AES, key, 256);
-  int rc = mbedtls_gcm_auth_decrypt(&g, ptLen, gcmNonce, sizeof(gcmNonce),
-                                    nullptr, 0, ctbuf + ptLen, 16,
-                                    ctbuf, (uint8_t*)pwOut);
+  int rc = mbedtls_gcm_setkey(&g, MBEDTLS_CIPHER_ID_AES, key.data, 256);
+  if (!rc) rc = mbedtls_gcm_auth_decrypt(&g, ptLen, gcmNonce.data, 12,
+                                          nullptr, 0, ctbuf.data + ptLen, 16,
+                                          ctbuf.data, (uint8_t*)pwOut);
   mbedtls_gcm_free(&g);
 
-  memset(key, 0, sizeof(key));
-  s_evPending = false;  // one shot, success or fail
   if (rc != 0) {
     memset(pwOut, 0, pwLen);  // Unauthenticated plaintext must never survive
     return false;
   }
   pwOut[ptLen] = 0;
-  return true;
+  return ptLen;
 }
 
 void linkHandleCommand(const String& line) {
   if (line == "PING") {
     Serial.println("PONG");
   } else if (line == "STATUS") {
-    Serial.printf("STATUS_OK proto=1 fw=%s sensor=%s cap=%u paused=%u\n",
+    Serial.printf("STATUS_OK proto=1 fw=%s sensor=%s cap=%u paused=%u gate=1\n",
                   DT_FW_VERSION, g_sensorOk ? "ok" : "fail", g_capacity,
                   linkIsPaused() ? 1 : 0);
   } else if (line.startsWith("PAUSE ")) {
@@ -145,7 +170,7 @@ void linkHandleCommand(const String& line) {
     int c = Sensor.readIndexTable(0, bitmap);
     if (c == 0) {
       char hex[65];
-      toHex(bitmap, 32, hex);
+      typing::hex(bitmap, 32, hex);
       Serial.printf("INDEX_OK %s\n", hex);
     } else {
       Serial.printf("INDEX_FAIL %d\n", c);
@@ -229,7 +254,7 @@ void linkTickPause() {
 bool linkSelfTest() {
   // 1) HMAC over the vector canonical string must match TV_HMAC.
   char nonceHex[33];
-  toHex(TV_NONCE, 16, nonceHex);
+  typing::hex(TV_NONCE, 16, nonceHex);
   char canonical[96];
   snprintf(canonical, sizeof(canonical), "EV %s %lu %u %u",
            nonceHex, (unsigned long)TV_COUNTER, TV_SLOT, TV_SCORE);
