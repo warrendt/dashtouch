@@ -13,6 +13,7 @@ bool linkSelfTest();
 // the auto-resume timeout (linkTickPause() owns that), so calling this
 // from STATUS or the loop's scan gate can never race the tick below.
 bool linkIsPaused();
+void linkPause(bool on);
 
 // Auto-resume tick. Call this from loop() unconditionally, every single
 // iteration, before any other gate (g_sensorOk, the poll throttle, the

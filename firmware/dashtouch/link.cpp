@@ -25,12 +25,7 @@ static bool s_evPending = false;
 // Transient session state only — deliberately not persisted to NVS. A
 // device stuck paused across a reboot would be a bad failure, and the
 // helper re-sends PAUSE 0 on every connect anyway.
-static bool s_paused = false;
-static uint32_t s_pauseDeadline = 0;
-// If no PAUSE 1 refresh arrives within this window, auto-resume. A closed
-// browser tab or crashed helper must never leave the sensor permanently
-// deaf. See docs/protocol.md.
-static const uint32_t kPauseTimeoutMs = 90000;
+static typing::Pause s_pause;
 
 static bool hmac256(const uint8_t* key, size_t klen,
                     const uint8_t* msg, size_t mlen, uint8_t out[32]) {
@@ -157,9 +152,7 @@ void linkHandleCommand(const String& line) {
     String valStr = line.substring(6);
     valStr.trim();
     if (valStr == "0" || valStr == "1") {
-      s_paused = (valStr == "1");
-      s_pauseDeadline = millis() + kPauseTimeoutMs;  // harmless when resuming
-      Serial.printf("PAUSE_OK %u\n", s_paused ? 1 : 0);
+      linkPause(valStr == "1");
     } else {
       Serial.println("PAUSE_FAIL");
     }
@@ -230,18 +223,23 @@ void linkHandleCommand(const String& line) {
       Serial.printf("SET_FAIL %s\n", key.c_str());
     }
   } else if (line.length()) {
-    Serial.printf("UNKNOWN_CMD %s\n", line.c_str());
+    Serial.println("UNKNOWN_CMD");  // never reflect serial input
   }
   Serial.flush();
 }
 
 bool linkIsPaused() {
-  return s_paused;
+  return s_pause.active;
+}
+
+void linkPause(bool on) {
+  s_pause.set(on, millis());
+  Serial.printf("PAUSE_OK %u\n", on ? 1 : 0);
+  Serial.flush();
 }
 
 void linkTickPause() {
-  if (s_paused && millis() >= s_pauseDeadline) {
-    s_paused = false;  // auto-resume: no refresh arrived in time
+  if (s_pause.expire(millis())) {
     // Unsolicited — the firmware decided this on its own, not in reply to
     // a host command, so the host has to be told rather than asked. Same
     // line shape as a host-initiated PAUSE 0's reply, so the helper's

@@ -18,7 +18,9 @@ USBHIDKeyboard Keyboard;
 bool g_sensorOk = false;
 uint16_t g_capacity = 0;
 
-static String s_cmdBuf;
+static char s_cmdBuf[128];
+static size_t s_cmdUsed = 0;
+static bool s_discardLine = false;
 static uint32_t s_lastPoll = 0;
 
 // ---------------------------------------------------------------- enroll
@@ -130,6 +132,9 @@ struct MatchIO {
   uint32_t now() { return millis(); }
   int read() { return Serial.available() ? Serial.read() : -1; }
   void idle() { delay(1); }
+  void pause(bool on) { linkPause(on); }
+  bool blocked() { return linkIsPaused() || Serial.available() > 0; }
+  void discard() { s_discardLine = true; }
   size_t decrypt(const char* line, char* out, size_t n) { return linkDecryptPw(line, out, n); }
   bool random(uint8_t* challenge) {
     esp_fill_random(challenge, 16); // void API; gate rejects zero and repeated results
@@ -177,16 +182,24 @@ static void handleMatch(uint16_t slot, uint16_t score) {
 // ---------------------------------------------------------------- serial
 void pollSerialCommands() {
   while (Serial.available()) {
-    char c = (char)Serial.read();
+    int c = Serial.read();
+    if (c < 0) break;
     if (c == '\n') {
-      String line = s_cmdBuf;
-      s_cmdBuf = "";
+      s_cmdBuf[s_cmdUsed] = 0;
+      bool stale = s_discardLine || !strncmp(s_cmdBuf, "PW ", 3) ||
+                   !strncmp(s_cmdBuf, "CONTINUE ", 9) || !strcmp(s_cmdBuf, "STOP");
+      String line(stale ? "" : s_cmdBuf);
+      typing::wipe(s_cmdBuf);
+      s_cmdUsed = 0;
+      s_discardLine = false;
+      if (stale) continue;
       line.trim();
       // Any successful host exchange clears a stale yellow.
       if (line.length()) ledSet(DT_LED_IDLE);
       linkHandleCommand(line);
-    } else if (c != '\r') {
-      s_cmdBuf += c;
+    } else if (c != '\r' && !s_discardLine) {
+      if (s_cmdUsed == sizeof(s_cmdBuf)-1 || c < 32 || c > 126) s_discardLine = true;
+      else s_cmdBuf[s_cmdUsed++] = char(c);
     }
   }
 }
@@ -247,7 +260,7 @@ void loop() {
   // device can't type a password into a text field. The 90s auto-resume
   // (linkTickPause(), above) is a dead helper's/closed tab's backstop, not
   // the normal path off this state.
-  if (linkIsPaused()) {
+  if (linkIsPaused() || s_cmdUsed || s_discardLine) {
     delay(5);
     return;
   }
@@ -269,6 +282,7 @@ void loop() {
   uint16_t slot = 0, score = 0;
   if (Sensor.search(&slot, &score) == 0 && score > 0) {
     handleMatch(slot, score);
+    pollSerialCommands(); // acknowledge a queued pause before the finger-lift wait
   } else {
     Serial.println("NO_MATCH");
     Serial.flush();

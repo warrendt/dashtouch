@@ -43,6 +43,17 @@ bool verify(const char* line, const uint8_t* nonce, const uint8_t* challenge, Ma
 enum class Result { Complete, Timeout, BadResponse, Stopped };
 enum class Read { Line, Timeout, Invalid };
 
+struct Pause {
+  bool active = false;
+  uint32_t refreshed = 0;
+  void set(bool on, uint32_t now) { active = on; refreshed = now; }
+  bool expire(uint32_t now) {
+    if (!active || uint32_t(now - refreshed) < 90000) return false;
+    active = false;
+    return true;
+  }
+};
+
 template<class IO, size_t N>
 Read receive(IO& io, char (&line)[N], uint32_t start, uint32_t limit) {
   size_t used = 0;
@@ -52,12 +63,25 @@ Read receive(IO& io, char (&line)[N], uint32_t start, uint32_t limit) {
     if (c == '\n') {
       if (used && line[used-1] == '\r') --used;
       line[used] = 0;
+      if (!strcmp(line, "PAUSE 1")) {
+        io.pause(true);
+        return Read::Invalid;
+      }
+      if (!strcmp(line, "PAUSE 0")) {
+        io.pause(false);
+        used = 0;
+        continue; // never reset the deadline
+      }
       return uint32_t(io.now() - start) < limit ? Read::Line : Read::Timeout;
     }
     if (used == N-1 || (c != '\r' && (c < 32 || c > 126)) ||
-        (used && line[used-1] == '\r')) return Read::Invalid;
+        (used && line[used-1] == '\r')) {
+      io.discard();
+      return Read::Invalid;
+    }
     line[used++] = char(c);
   }
+  if (used) io.discard();
   return Read::Timeout;
 }
 
@@ -95,9 +119,12 @@ template<class IO> Result run(IO& io, bool enter) {
         !io.approved(s.line, challenge) || uint32_t(io.now()-start) >= 500)
       return Result::Stopped;
     wipe(s.line);
-    if (pos >= len) return io.write('\n') ? Result::Complete : Result::Stopped;
+    // Any queued input (even a partial STOP/PAUSE) vetoes the write. The
+    // command poller handles it after teardown; it cannot resume this event.
+    auto allowed = [&]() { return !io.blocked() && uint32_t(io.now()-start) < 500; };
+    if (pos >= len) return allowed() && io.write('\n') ? Result::Complete : Result::Stopped;
     for (size_t i = pos; i < len && i < pos+2; ++i)
-      if (!io.write(s.text[i])) return Result::Stopped;
+      if (!allowed() || !io.write(s.text[i])) return Result::Stopped;
   }
   return Result::Complete;
 }

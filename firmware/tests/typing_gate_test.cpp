@@ -17,7 +17,10 @@ static bool mac(const uint8_t* msg, size_t n, uint8_t* out) {
 
 struct Fake {
   uint32_t clock = 0, wait = 0, latency = 0;
-  bool paused = false, stuck = false, rng = true, tail = false;
+  bool paused = false, stuck = false, rng = true, tail = false, wiped = true;
+  bool stopAfterByte = false;
+  const char* plaintext = nullptr;
+  const uint8_t* lastChallenge = nullptr;
   int acks = 0;
   string after;
   void pause(bool on) { paused = on; ++acks; }
@@ -36,6 +39,7 @@ struct Fake {
   }
   void idle() { ++clock; if (wait) --wait; }
   size_t decrypt(const char* line, char* out, size_t n) {
+    plaintext = out;
     if (strcmp(line, "PW fake") || text.size() >= n) return 0;
     memcpy(out, text.data(), text.size());
     return text.size();
@@ -45,6 +49,7 @@ struct Fake {
     return rng;
   }
   void request(const uint8_t* challenge) {
+    lastChallenge = challenge;
     ++checks;
     wait = latency;
     string msg = "DTCONT1";
@@ -61,8 +66,19 @@ struct Fake {
   bool approved(const char* line, const uint8_t* challenge) {
     return typing::verify(line, nonce, challenge, mac);
   }
-  bool write(uint8_t c) { output += c; return true; }
-  void finish() { ++finished; typing::wipe(nonce); }
+  bool write(uint8_t c) {
+    output += c;
+    if (stopAfterByte) input += "STOP\n";
+    return true;
+  }
+  void finish() {
+    ++finished;
+    if (plaintext) for (int i = 0; i < 128; ++i) wiped &= !plaintext[i];
+    if (lastChallenge) for (int i = 0; i < 16; ++i) wiped &= !lastChallenge[i];
+    plaintext = nullptr;
+    lastChallenge = nullptr;
+    typing::wipe(nonce);
+  }
 };
 
 static int tests, failures;
@@ -80,7 +96,7 @@ int main() {
         source.find("typing::run(") != std::string::npos, "match routes output through gate");
   Fake odd;
   check(typing::run(odd, true) == Result::Complete && odd.output == "abc\n" &&
-        odd.checks == 3 && odd.finished == 1, "odd chunks and separate Return");
+        odd.checks == 3 && odd.finished == 1 && odd.wiped, "odd chunks and separate Return");
   Fake even;
   even.text = "ab";
   check(typing::run(even, false) == Result::Complete && even.output == "ab" &&
@@ -117,12 +133,31 @@ int main() {
       string name = "interrupt step " + std::to_string(i) + " " +
                     (reply.empty() ? "timeout" : reply.substr(0, reply.find_first_of(" \n")));
       check(typing::run(f, true) == Result::Stopped && f.output == f.text.substr(0, 2*(i-1)) &&
-            f.finished == 1 && f.paused == (reply == "PAUSE 1\n") && f.checks == i, name.c_str());
+            f.finished == 1 && f.wiped && f.paused == (reply == "PAUSE 1\n") && f.checks == i, name.c_str());
     }
   }
   Fake queued;
   queued.after = "PAUSE 1\n";
   check(typing::run(queued, true) == Result::Stopped && queued.output.empty(), "queued pause vetoes approval");
+  Fake mid;
+  mid.stopAfterByte = true;
+  check(typing::run(mid, true) == Result::Stopped && mid.output == "a" && mid.wiped,
+        "queued interruption between bytes");
+  typing::Pause state;
+  uint32_t start = UINT32_MAX - 30000;
+  state.set(true, start);
+  state.set(true, start + 60000);
+  check(!state.expire(start + 149999) && state.active && state.expire(start + 150000) &&
+        !state.active && !state.expire(start + 150001) && pause.output.empty(),
+        "pause refresh across wrap expires once without replay");
+  Fake fresh;
+  fresh.text.assign(127, '~');
+  check(typing::run(fresh, true) == Result::Complete && fresh.output == fresh.text + "\n" &&
+        fresh.checks == 65 && fresh.wiped, "new match at maximum length");
+  Fake late;
+  late.input = even.previous;
+  check(typing::run(late, true) != Result::Complete && !late.checks && late.output.empty(),
+        "late tag cannot start a new event");
   for (unsigned delay : {499, 500}) {
     Fake f;
     f.clock = UINT32_MAX-200;
