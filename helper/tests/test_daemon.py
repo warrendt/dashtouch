@@ -76,6 +76,98 @@ def test_switch_after_encryption_prevents_write():
     assert not d._ser.written and d.state["last_match"] is None
 
 
+CHECK = "CHECK " + bytes(range(16, 32)).hex()
+NEXT = "CHECK " + "aa" * 16
+
+
+def pending():
+    d = make_daemon()
+    d._clock = mock.Mock(return_value=1.)
+    d.pairing_key = bytes(range(32))
+    d.handle_line("STATUS_OK gate=1 paused=0")
+    d.handle_line(make_ev_line(d.pairing_key, bytes(range(16)).hex(), 1, 2, 3))
+    return d
+
+
+def test_continuation_vector_and_replay():
+    d = pending()
+    d.handle_line(CHECK)
+    assert d._ser.written[-1] == b"CONTINUE d7d6c8777bb09947ee056bd9d40d3ca37fee873f3199deba4b8beca92e177981\n"
+    d.handle_line(NEXT)
+    assert d._ser.written[-1].startswith(b"CONTINUE ")
+    d.handle_line(CHECK)
+    d.handle_line("CHECK " + "bb" * 16)
+    assert d._ser.written[-2:] == [b"STOP\n"] * 2
+
+
+@pytest.mark.parametrize("line", ["BOOT dashtouch v proto=1", "TOUCH", "TYPED", "ERR bad_response",
+    "EV invalid", "PAUSE_OK 1", "PAUSE_OK 0", "STATUS_OK paused=1 gate=1", "CHECK", "CHECK z",
+    "CHECK " + "AB" * 16, NEXT + "0", NEXT + " extra", "CHECK  " + "aa" * 16])
+def test_pending_revoked(line):
+    d = pending()
+    d.handle_line(line)
+    if line.startswith("CHECK"):
+        assert d._ser.written[-1] == b"STOP\n"
+    d.handle_line(CHECK)
+    assert d._ser.written[-1] == b"STOP\n"
+
+
+def test_fixed_deadline_and_idle_expiry():
+    d = pending()
+    d._clock.return_value = 5.99
+    d.handle_line(CHECK)
+    assert d._ser.written[-1].startswith(b"CONTINUE ")
+    d._clock.return_value = 6.
+    d.handle_line(NEXT)
+    assert d._ser.written[-1] == b"STOP\n"
+    d = pending()
+    d._clock.return_value = 6.
+    d._expire()
+    assert d._pending is None and d.state["last_match"] is None
+
+
+@pytest.mark.parametrize("change", ["pause", "expiry", "pid", "secure", "path"])
+def test_change_during_check_stops_permanently(change):
+    d = pending()
+    def switch():
+        if change == "pause":
+            d.send_command("PAUSE 1")
+        if change == "expiry":
+            d._clock.return_value = 6.
+        return change != "secure", 43 if change == "pid" else 42, (
+            "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+            if change == "path" else TERMINAL)
+    d._probe = switch
+    d.handle_line(CHECK)
+    d._probe = approved
+    d.handle_line(NEXT)
+    assert d._ser.written[-2:] == [b"STOP\n"] * 2 and d.state["last_match"] is None
+
+
+def test_pause_before_ack_and_auto_resume():
+    d = make_daemon()
+    d.send_command("PAUSE 1")
+    d.handle_line("STATUS_OK paused=0 gate=1")
+    d.handle_line(VECTORS["ev_line"])
+    assert d._ser.written == [b"PAUSE 1\n"]
+    d.handle_line("PAUSE_OK 1")
+    d.handle_line("PAUSE_OK 0")
+    d.handle_line(make_ev_line(KEY, VECTORS["nonce"], d._last_counter + 1, 2, 3))
+    assert d._ser.written[-1].startswith(b"PW ")
+
+
+def test_old_board_and_reconnect_have_no_pending_authority():
+    d = pending()
+    d._on_connect()
+    d.handle_line(CHECK)
+    assert d._ser.written[-1] == b"STOP\n"
+    d.handle_line(make_ev_line(d.pairing_key, VECTORS["nonce"], 2, 2, 3))
+    assert d._ser.written[-1].startswith(b"PW ") and d._pending is None
+    d.handle_line("STATUS_OK gate=1")
+    d.handle_line(NEXT)
+    assert d._ser.written[-1] == b"STOP\n"
+
+
 def make_unconfigured_daemon():
     """A daemon whose Keychain lookups fail, i.e. setup never finished.
 
