@@ -81,11 +81,16 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 ### Phase 5: Helper at Login
 **Goal**: Users can control whether `com.dashtouch.helper` starts at login from General Settings.
 **Depends on**: Phase 2
-**Requirements**: AUTO-01
+**Requirements**: AUTO-01, AUTO-02, AUTO-03
 **Success Criteria** (what must be TRUE):
   1. Users see current registration and next-login configuration separately, including when a plist exists without a registered job.
   2. Enabling and disabling survive simulated login and preserve any serial-port pin. Partial changes show the actual state and a recovery action.
-**Plans**: TBD
+  3. Passive paths use no launch services. Only a reviewed and confirmed change updates the job. Uninstall removes the managed plist safely.
+  4. Menu-app startup is separate, off by default and unavailable for registration in the unsigned build.
+**Plans**: Two waves with fake-only verification.
+
+- [ ] [05-01](phases/05-helper-at-login/05-01-PLAN.md) — Helper status, safe removal, port preservation and simulated login.
+- [ ] [05-02](phases/05-helper-at-login/05-02-PLAN.md) — Native startup controls, preview and verification, menu row and unsigned evidence.
 **UI hint**: yes
 
 ### Phase 6: Distribution

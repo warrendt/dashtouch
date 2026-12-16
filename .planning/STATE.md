@@ -1,10 +1,10 @@
 ---
 gsd_state_version: '1.0'
-status: paused
+status: planning
 progress:
   total_phases: 6
   completed_phases: 4
-  total_plans: 8
+  total_plans: 10
   completed_plans: 8
   percent: 67
 ---
@@ -13,17 +13,17 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-15)
+See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 4 verified. Phase 5 awaits authorisation.
+**Current focus:** Phase 5, Login Autostart, approved for fake-only verification.
 
 ## Current Position
 
-Phase: 4 of 6 (Finger Enrolment and Names)
-Plan: 2 of 2 complete in current phase
-Status: Unsigned local bundle and fake-only checks complete.
-Last activity: 2026-12-15 — 74 Swift tests, 272 helper tests and 78 offscreen renders passed verification.
+Phase: 5 of 6 (Helper at Login)
+Plan: 0 of 2 complete in current phase
+Status: Planning and review before execution.
+Last activity: 2026-12-16 — Confirmed the gap between registration, running state and the next-login plist.
 
 Phase progress: [███████░░░] 4/6 (67%)
 
@@ -41,7 +41,7 @@ Total plans completed: 8 across four phases.
 
 ### Pending Todos
 
-- Await separate authorisation for login autostart. No helper restart or hardware validation performed.
+- Keep menu-app registration off and defer the real system adapter to Phase 6.
 
 ### Blockers/Concerns
 
@@ -50,6 +50,6 @@ Total plans completed: 8 across four phases.
 
 ## Session Continuity
 
-Last session: 2026-12-15
-Stopped at: Phase 4 verified, before Phase 5.
-Resume file: .planning/ROADMAP.md
+Last session: 2026-12-16
+Current position: Phase 5 planning.
+Resume file: .planning/phases/05-helper-at-login/05-CONTEXT.md
