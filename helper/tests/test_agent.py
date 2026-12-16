@@ -1,6 +1,7 @@
 """Login-agent contract: only temporary files and an in-memory service."""
 
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -191,6 +192,76 @@ def retained():
 
 def configured_port():
     return plistlib.loads(cli.PLIST_PATH.read_bytes())['EnvironmentVariables'].get(KEY)
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    executable = tmp_path / 'A & B.app' / 'Contents' / 'MacOS' / 'dashtouch'
+    executable.parent.mkdir(parents=True)
+    executable.touch(mode=0o500)
+    monkeypatch.setattr(sys, 'executable', str(executable))
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', str(Path(cli.__file__).parents[1]), raising=False)
+    return executable
+
+
+def test_frozen_migration_requires_old_owner(service, capsys, monkeypatch, request):
+    path = managed()
+    service.state = 'running'
+    old_python = sys.executable
+    exe = request.getfixturevalue('bundle')
+    before = snapshot(path.parent)
+    assert status(capsys)['next_login'] == 'unknown'
+    assert change('install') != 0 and change('uninstall') != 0
+    assert snapshot(path.parent) == before and set(service.calls) == {'print'}
+    with monkeypatch.context() as dev:
+        dev.setattr(sys, 'frozen', False)
+        dev.setattr(sys, 'executable', old_python)
+        assert change('uninstall') == 0
+    assert retained().read_text() == PORT and not retained().stat().st_mode & 0o077
+    revision = status(capsys)['revision']
+    monkeypatch.setattr(sys, 'argv', ['dashtouch', 'install-agent', '--expect-revision', revision])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+    job = plistlib.loads(path.read_bytes())
+    assert job['ProgramArguments'] == [str(exe), 'run']
+    assert job['WorkingDirectory'] == str(exe.parent)
+    assert job['Label'] == LABEL and configured_port() == PORT
+    assert change('uninstall', status(capsys)['revision']) == 0
+    assert not path.exists() and retained().read_text() == PORT
+
+
+@pytest.mark.parametrize('kind', ['python3', 'moved', 'extra', 'running', 'waiting', 'denied'])
+def test_frozen_refuses_non_owned_jobs(bundle, service, tmp_path, capsys, kind):
+    service.state = 'running'
+    if kind in ('running', 'waiting', 'denied'):
+        service.state = kind
+    else:
+        path = managed()
+        job = plistlib.loads(path.read_bytes())
+        if kind == 'extra':
+            job['ProgramArguments'].append('--other')
+        else:
+            job['ProgramArguments'][0] = str(bundle.with_name(kind))
+        path.write_bytes(plistlib.dumps(job))
+    before = snapshot(tmp_path)
+    assert status(capsys)['next_login'] == 'unknown'
+    assert change('install') != 0 and change('uninstall') != 0
+    assert set(service.calls) == {'print'} and snapshot(tmp_path) == before
+
+
+def test_frozen_lock_drift_and_failed_unload(bundle, service, capsys):
+    with bundle.open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert change('install') != 0 and not cli.PLIST_PATH.exists()
+    assert change('install', port=PORT) == 0
+    revision = status(capsys)['revision']
+    managed('/dev/cu.changed')
+    assert change('uninstall', revision) != 0 and 'bootout' not in service.calls
+    service.failure = 'bootout'
+    assert change('uninstall') != 0 and 'bootout' in service.calls
+    assert configured_port() == '/dev/cu.changed' and not retained().exists()
 
 
 @pytest.mark.parametrize('action', ['install', 'uninstall'])
