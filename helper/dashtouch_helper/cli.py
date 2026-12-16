@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import getpass
-import html
 import json
 import os
 import pathlib
@@ -21,7 +20,7 @@ import urllib.request
 import webbrowser
 
 from . import daemon as daemon_mod
-from . import agent, keychain, serial_link, webui
+from . import agent, keychain, runtime, serial_link, webui
 
 REPO = pathlib.Path(__file__).parents[2]
 SECRETS_PATH = REPO / "firmware" / "dashtouch" / "secrets.h"
@@ -91,11 +90,7 @@ def write_secrets(key: bytes, path: pathlib.Path) -> None:
 
 
 def render_plist(python: str, workdir: str, port: str | None = None) -> str:
-    tmpl = (pathlib.Path(__file__).parent / "launchd_template.plist").read_text()
-    extra_env = (f"<key>{daemon_mod.PORT_ENV}</key><string>{html.escape(port)}</string>"
-                 if port else "")
-    return tmpl.format(python=html.escape(python), workdir=html.escape(workdir),
-                       logdir=html.escape(str(LOG_DIR)), extra_env=extra_env)
+    return runtime.render_job(python, workdir, LOG_DIR, daemon_mod.PORT_ENV, port)
 
 
 AGENT_SERVICE = "com.dashtouch.helper"

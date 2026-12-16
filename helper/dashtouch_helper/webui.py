@@ -13,9 +13,9 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__
+from . import __version__, runtime
 
-WEB_ROOT = pathlib.Path(__file__).parents[1] / "web"
+WEB_ROOT = runtime.resource_root() / "web"
 LABELS_PATH = pathlib.Path.home() / ".dashtouch" / "labels.json"
 URL_PATH = pathlib.Path.home() / ".dashtouch" / "webui-url"
 # NOTE: session tokens are stored in the macOS Keychain in production.

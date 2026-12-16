@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 from xml.parsers.expat import ExpatError
 
+from . import runtime as layout
+
 
 class AgentError(Exception):
     """Fixed user-facing messages, never raw command output."""
@@ -161,7 +163,7 @@ class Agent:
         expected = plistlib.loads(self.render(port))
         # The venv may expose python, python3 and python3.x aliases.
         argv = doc.get('ProgramArguments')
-        if isinstance(argv, list) and argv and isinstance(argv[0], str):
+        if not layout.frozen() and isinstance(argv, list) and argv and isinstance(argv[0], str):
             python = Path(argv[0])
             executable = Path(expected['ProgramArguments'][0])
             if python.parent == executable.parent and re.fullmatch(r'python(?:3(?:\.\d+)?)?', python.name):
@@ -174,6 +176,8 @@ class Agent:
         runtime = self._runtime()
         try:
             plist = _read(self.plist)
+            if layout.frozen() and not plist and runtime != 'unloaded':
+                raise AgentError("Can't verify ownership without a login file.")
             retained = _read(self.retained)
             if retained and self.retained.lstat().st_mode & 0o077:
                 raise AgentError("Unsafe retained pin permissions.")
@@ -185,7 +189,7 @@ class Agent:
 
     def change(self, enable: bool, expected: str | None, port: str | None = None) -> None:
         # Serialise callers from this installation without creating a lockfile.
-        with open(__file__, 'rb') as lock:
+        with open(layout.executable() if layout.frozen() else __file__, 'rb') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             before = self.inspect()
             if not before.safe or before.runtime == 'unknown':
