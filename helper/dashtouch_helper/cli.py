@@ -43,6 +43,7 @@ LOG_DIR = pathlib.Path.home() / "Library" / "Logs" / "dashtouch"
 def _can_run_x86() -> bool:
     """False on an Apple Silicon Mac without Rosetta, where x86 binaries die
     with "Bad CPU type in executable"."""
+    runtime.require_checkout()
     if platform.machine() != "arm64":
         return True
     try:
@@ -65,6 +66,7 @@ def ctags_workaround():
     ~/Library/Arduino15 install alone for a builder's other boards. Don't
     rely on forward references in dashtouch.ino.
     """
+    runtime.require_checkout()
     if _can_run_x86():
         yield []
         return
@@ -76,6 +78,7 @@ def ctags_workaround():
 
 
 def write_secrets(key: bytes, path: pathlib.Path) -> None:
+    runtime.require_checkout()
     rows = []
     for i in range(0, 32, 8):
         rows.append("  " + ", ".join(f"0x{b:02x}" for b in key[i:i + 8]) + ",")
@@ -213,6 +216,7 @@ def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
     `prompt_prefix` is prepended to the first prompt (e.g. step numbering)
     so each caller keeps its own voice. `port_arg` skips the question.
     """
+    runtime.require_checkout()
     if not shutil.which("arduino-cli"):
         return "not_found"
     chosen = choose_port(prompt_prefix, port_arg)
@@ -276,6 +280,8 @@ def find_and_flash(prompt_prefix: str = "", port_arg: str | None = None) -> str:
 
 
 def cmd_setup(args) -> int:
+    if runtime.frozen():
+        return 1
     print("Let's get Dashboard Touch talking to your Mac.\n")
 
     serial_no = args.serial or daemon_mod.DEFAULT_SERIAL
@@ -356,6 +362,8 @@ def _print_secrets_cleanup_note() -> None:
 
 
 def cmd_pairing(args) -> int:
+    if runtime.frozen():
+        return 1
     serial_no = args.serial or daemon_mod.DEFAULT_SERIAL
 
     print("Let's rotate your pairing key — the shared secret the gadget and")
@@ -617,16 +625,36 @@ def cmd_uninstall_agent(args) -> int:
     return _change_agent(args, False)
 
 
+def cmd_self_check(args) -> int:
+    try:
+        runtime.check_resources(AGENT_SERVICE, daemon_mod.PORT_ENV)
+    except Exception:
+        print('FAIL', file=sys.stderr)
+        return 1
+    print('PASS')
+    return 0
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # Never echo unrecognised argument values from the packaged CLI.
+        super().error('Invalid command or arguments.' if runtime.frozen() else message)
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="dashtouch",
         description="Your fingerprint, your Mac. "
                     "Run with no command to print the link to the helper's page.")
     p.add_argument("--serial", help="board serial (default: this build's)")
     # Not required: bare `dashtouch` prints the web UI address.
     sub = p.add_subparsers(dest="cmd")
-    p_setup = sub.add_parser("setup", help="first-time setup, start to finish")
-    p_setup.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
+    sub.add_parser('self-check', help='check packaged dependencies and resources offline')
+    if not runtime.frozen():
+        p_setup = sub.add_parser("setup", help="first-time setup, start to finish")
+        p_setup.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
+        p_pairing = sub.add_parser("pairing", help="rotate the pairing key (needs a reflash)")
+        p_pairing.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
     p_run = sub.add_parser("run", help="run the helper (launchd uses this)")
     p_run.add_argument("--port", help="only talk to this serial port, e.g. /dev/cu.usbmodem1101 "
                                       "(use when other USB serial devices are plugged in)")
@@ -640,8 +668,6 @@ def main() -> None:
     sub.add_parser("agent-status", help="inspect helper registration and next login (JSON)")
     p_password = sub.add_parser("password", help="change the password Dashboard Touch types")
     p_password.add_argument("--password", help=argparse.SUPPRESS)
-    p_pairing = sub.add_parser("pairing", help="rotate the pairing key (needs a reflash)")
-    p_pairing.add_argument("--port", help="the board's serial port, if you'd rather not be asked")
     p_pins = sub.add_parser("pins", help="check or change the sensor's TX/RX pin orientation")
     p_pins.add_argument("--swap", action="store_true",
                         help="swap the sensor UART pins (for boards that can't transmit on the default one)")
@@ -654,5 +680,5 @@ def main() -> None:
           "doctor": cmd_doctor, "agent-status": cmd_agent_status, "install-agent": cmd_install_agent,
           "uninstall-agent": cmd_uninstall_agent,
           "password": cmd_password, "pairing": cmd_pairing,
-          "pins": cmd_pins}[args.cmd](args)
+          "self-check": cmd_self_check, "pins": cmd_pins}[args.cmd](args)
     sys.exit(rc)

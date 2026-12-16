@@ -4,9 +4,16 @@ from pathlib import Path
 import plistlib
 import sys
 
+from . import __version__
+
 
 def frozen() -> bool:
     return bool(getattr(sys, 'frozen', False))
+
+
+def require_checkout() -> None:
+    if frozen():
+        raise RuntimeError('Firmware operations require a development checkout.')
 
 
 def resource_root() -> Path:
@@ -36,3 +43,32 @@ def render_job(python: str, workdir: str, logs: Path, port_key: str, port: str |
         raise ValueError('Unexpected helper template.')
     job['ProgramArguments'] = [python, 'run']
     return plistlib.dumps(job).decode()
+
+
+def check_resources(label: str, port_key: str) -> None:
+    """Exercise packaged dependencies without constructing a daemon or agent."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from serial import Serial
+    from serial.tools.list_ports import comports
+
+    if not __version__ or not all(map(callable, (AESGCM, Serial, comports))):
+        raise ValueError('Missing runtime dependency.')
+    for name in ('index.html', 'app.js', 'style.css'):
+        if not (resource_root() / 'web' / name).read_bytes().strip():
+            raise ValueError('Empty web asset.')
+
+    logs = Path('/fixture/logs')
+    pin = '/dev/cu.fixture&A<B'
+    xml = render_job('/fixture/python', '/fixture', logs, port_key, pin)
+    argv = ([str(executable()), 'run'] if frozen() else
+            ['/fixture/python', '-m', 'dashtouch_helper.daemon'])
+    expected = {
+        'Label': label, 'ProgramArguments': argv,
+        'WorkingDirectory': str(executable().parent) if frozen() else '/fixture',
+        'RunAtLoad': True, 'KeepAlive': True,
+        'StandardOutPath': str(logs / 'helper.log'),
+        'StandardErrorPath': str(logs / 'helper.err'),
+        'EnvironmentVariables': {'PYTHONUNBUFFERED': '1', port_key: pin},
+    }
+    if plistlib.dumps(plistlib.loads(xml.encode())) != plistlib.dumps(expected):
+        raise ValueError('Unexpected job definition.')
