@@ -12,6 +12,16 @@ struct StartupSection: View {
         return "These are the last checked states. The helper can run without the menu app."
     }
 
+    private var menuLoginDetail: String {
+        switch model.appState {
+        case .unchecked: "Choose Check Status to inspect Login Items."
+        case .off: "Off. The helper has its own startup setting."
+        case .on: "The menu app will open when you log in."
+        case .approval: "Allow Dashtouch in System Settings → General → Login Items, then check again."
+        case .unavailable: "Login Items unavailable. Check the installed app."
+        }
+    }
+
     var body: some View {
         Section {
             LabeledContent("Helper now") {
@@ -38,7 +48,8 @@ struct StartupSection: View {
             .toggleStyle(.switch).disabled(!model.canChange)
             Toggle(isOn: Binding(get: { model.appEnabled }, set: { model.reviewApplication(enable: $0) })) {
                 Text("Open Dashtouch at login")
-                if !model.appAvailable { Text("Available in a signed build.").font(.caption).foregroundStyle(.secondary) }
+                Text(menuLoginDetail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .toggleStyle(.switch).disabled(!model.appAvailable || model.busy)
             if model.applying {
@@ -50,7 +61,7 @@ struct StartupSection: View {
                         .foregroundStyle(tone.color).frame(width: UI.symbol)
                     Text(message).fixedSize(horizontal: false, vertical: true)
                 }
-                if !result.success {
+                if !result.success && result != .appApproval && result != .appFailed {
                     DisclosureGroup("Show Details") {
                         Text("\(model.runtimeReading.value) · \(model.loginReading(hint: nil).value)")
                             .font(.callout.monospaced()).textSelection(.enabled)

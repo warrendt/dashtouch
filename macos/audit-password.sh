@@ -31,6 +31,7 @@ FNR == 1 {
     root = FILENAME == "Sources/DashtouchCore/AppController.swift"
     status = FILENAME == "Sources/DashtouchCore/StatusClient.swift"
     startup = FILENAME == "Sources/DashtouchCore/AutostartService.swift"
+    appLogin = FILENAME == "Sources/DashtouchCore/MainAppLoginService.swift"
     sensitive = writer || FILENAME ~ /\/(PasswordModel|PasswordPane)\.swift$/
 }
 {
@@ -59,7 +60,9 @@ FNR == 1 {
     # The only process launcher is the fixed, revision-guarded startup bridge.
     allowedProcess = startup && /^[[:space:]]*let [a-zA-Z]+ = Process\(\)[[:space:]]*$/
     if ((cli && !allowedProcess) || (live && !root)) reject("CLI or live selection")
-    if (/SMAppService|import ServiceManagement|\/bin\/launchctl/) reject("live service")
+    allowLogin = appLogin && (/^import ServiceManagement$/ || /^[[:space:]]*private var item: SMAppService \{ SMAppService\.mainApp \}$/)
+    if ((/SMAppService|import ServiceManagement/ && !allowLogin) || /\/bin\/launchctl/) reject("live service")
+    if (test && /MainAppLoginService|HelperTrust\.verifiedHostTeam|HelperTrust\.bundled/) reject("live authority in fixture")
     if (startup && (clipboard || network || diagnostic || /SecureField|Keychain|PasswordModel|\/bin\/(sh|bash|zsh)/)) reject("unsafe startup bridge")
     # StatusTests constructs one suspended redirect task, never resumed.
     inert = FILENAME == "Tests/DashtouchCoreTests/StatusTests.swift" && /^[[:space:]]*let task = session\.dataTask\(with: origin\)[[:space:]]*$/

@@ -37,17 +37,20 @@ import XCTest
     }
 }
 
-@MainActor private final class FakeMenuLogin: MainAppLoginItem {
-    var registered = false
+@MainActor final class FakeMenuLogin: MainAppLoginItem {
+    var observed: AppLoginState = .off
     var failure = false
+    var needsApproval = false
     var operations = 0
-    func isEnabled() throws -> Bool { operations += 1; return registered }
+    var mutations = 0
+    func status() -> AppLoginState { operations += 1; return observed }
     func register() throws {
         operations += 1
+        mutations += 1
         if failure { throw CancellationError() }
-        registered = true
+        observed = needsApproval ? .approval : .on
     }
-    func unregister() throws { operations += 1; registered = false }
+    func unregister() throws { operations += 1; mutations += 1; observed = .off }
 }
 
 @MainActor final class AutostartTests: XCTestCase {
@@ -248,6 +251,9 @@ import XCTest
         model.reviewApplication(enable: true)
         model.dismiss()
         XCTAssertEqual(login.operations, 0)
+        model.check()
+        await model.work?.value
+        XCTAssertEqual(agent.calls, [.inspect])
         for (enabled, failure) in [(true, true), (true, false), (false, false)] {
             login.failure = failure
             model.reviewApplication(enable: enabled)
@@ -256,6 +262,55 @@ import XCTest
             XCTAssertEqual(model.appEnabled, enabled && !failure)
             XCTAssertEqual(model.result, failure ? .appFailed : .appChanged)
         }
-        XCTAssertTrue(agent.calls.isEmpty)
+        XCTAssertEqual(agent.calls, [.inspect])
+        XCTAssertEqual(login.mutations, 3)
+    }
+
+    func testMenuLoginRequiresInspectionConfirmationAndStableState() async {
+        let login = FakeMenuLogin()
+        let model = AutostartModel(application: login)
+        model.reviewApplication(enable: true)
+        XCTAssertNil(model.preview)
+        XCTAssertEqual(login.operations, 0)
+        login.observed = .on
+        model.check()
+        await model.work?.value
+        XCTAssertTrue(model.appEnabled)
+        model.reviewApplication(enable: false)
+        XCTAssertNotNil(model.preview)
+        model.dismiss()
+        model.confirm()
+        XCTAssertEqual(login.mutations, 0)
+        model.reviewApplication(enable: false)
+        login.observed = .off
+        model.confirm()
+        await model.work?.value
+        XCTAssertEqual(login.mutations, 0)
+        XCTAssertEqual(model.result, .changed)
+        XCTAssertFalse(model.appEnabled)
+    }
+
+    func testMenuLoginPendingApprovalAndUnavailableNeverRetry() async {
+        let login = FakeMenuLogin()
+        login.needsApproval = true
+        let model = AutostartModel(application: login)
+        model.check()
+        await model.work?.value
+        model.reviewApplication(enable: true)
+        model.confirm()
+        model.confirm()
+        await model.work?.value
+        XCTAssertEqual(model.appState, .approval)
+        XCTAssertFalse(model.appEnabled)
+        XCTAssertEqual(model.result, .appApproval)
+        for state in [AppLoginState.approval, .unavailable] {
+            login.observed = state
+            model.check()
+            await model.work?.value
+            model.reviewApplication(enable: true)
+            XCTAssertNil(model.preview)
+            XCTAssertFalse(model.appAvailable)
+        }
+        XCTAssertEqual(login.mutations, 1)
     }
 }

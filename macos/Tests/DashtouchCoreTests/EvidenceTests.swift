@@ -3,6 +3,30 @@ import XCTest
 @testable import DashtouchCore
 
 final class EvidenceTests: XCTestCase {
+    @MainActor func testOptInMenuLoginAppearances() async throws {
+        let general = SettingsPane.general
+        for (suffix, state) in [("unchecked", AppLoginState.unchecked), ("off", .off), ("on", .on),
+                                ("approval", .approval), ("unavailable", .unavailable)] {
+            let item = FakeMenuLogin()
+            item.observed = state == .unchecked ? .off : state
+            let startup = AutostartModel(service: FakeAgent(.running, .on), application: item)
+            let store = StatusStore(startup: startup, fetch: { throw CancellationError() })
+            if state != .unchecked { startup.check(); await startup.work?.value }
+            XCTAssertEqual(startup.appState, state)
+            let view = SettingsContent(pane: general, store: store, version: .current,
+                                       password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
+            try Offscreen.capture(view, name: "app-login-\(suffix)", width: UI.settingsWidth, height: general.height)
+            XCTAssertEqual(item.mutations, 0)
+        }
+        let model = AutostartModel(application: FakeMenuLogin())
+        model.check()
+        model.reviewApplication(enable: true)
+        let sheet = StartupConfirmation(change: try XCTUnwrap(model.preview), cancel: model.dismiss,
+                                        confirm: model.confirm)
+        try Offscreen.capture(sheet, name: "app-login-confirmation", width: UI.fingerSheetWidth)
+        sheet.cancel()
+    }
+
     @MainActor func testStartupAppearancesAndMenu() async throws {
         let general = SettingsPane.general
         let cases: [(String, HelperRuntime, NextLogin)] = [
@@ -12,7 +36,7 @@ final class EvidenceTests: XCTestCase {
         ]
         for (name, runtime, next) in cases {
             let agent = FakeAgent(runtime, next, pinned: true)
-            let model = AutostartModel(service: agent)
+            let model = AutostartModel(service: agent, application: FakeMenuLogin())
             let store = StatusStore(startup: model, fetch: { throw CancellationError() }, now: { Fixtures.time })
             store.accept(FingerHarness.status([1, 3, 5]))
             model.check()
@@ -215,7 +239,8 @@ final class EvidenceTests: XCTestCase {
     }
 
     @MainActor func testSettingsAppearances() async throws {
-        let store = StatusStore(fetch: { Fixtures.snapshot() }, now: { Fixtures.time })
+        let store = StatusStore(startup: AutostartModel(application: FakeMenuLogin()),
+                                fetch: { Fixtures.snapshot() }, now: { Fixtures.time })
         store.refresh()
         await store.request?.value
         for pane in SettingsPane.allCases where pane != .password && pane != .fingers {

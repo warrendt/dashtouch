@@ -2,9 +2,12 @@ import Foundation
 import Observation
 
 // Menu-app registration is deliberately separate from the Python helper.
-// The unsigned composition root supplies no implementation of this protocol.
+enum AppLoginState: Equatable {
+    case unchecked, off, on, approval, unavailable
+}
+
 @MainActor protocol MainAppLoginItem: AnyObject {
-    func isEnabled() throws -> Bool
+    func status() -> AppLoginState
     func register() throws
     func unregister() throws
 }
@@ -53,7 +56,7 @@ enum StartupChange: Equatable {
 }
 
 enum StartupResult: Equatable {
-    case enabled, disabled, changed, unavailable, partial, unverified, appChanged, appFailed
+    case enabled, disabled, changed, unavailable, partial, unverified, appChanged, appFailed, appApproval
 
     var message: String {
         switch self {
@@ -64,6 +67,7 @@ enum StartupResult: Equatable {
         case .partial: "The change didn’t finish. Check both states before trying again."
         case .unverified: "Couldn’t verify the change. Check Status before trying again."
         case .appChanged: "Menu app preference verified."
+        case .appApproval: "The login item is waiting for your approval."
         case .appFailed: "Couldn’t verify the menu app preference. Check Login Items."
         }
     }
@@ -79,7 +83,7 @@ enum StartupResult: Equatable {
     private(set) var result: StartupResult?
     private(set) var checking = false
     private(set) var applying = false
-    private(set) var appEnabled = false
+    private(set) var appState: AppLoginState = .unchecked
     @ObservationIgnored private(set) var work: Task<Void, Never>?
     @ObservationIgnored var afterChange: () -> Void = {}
     @ObservationIgnored private var generation = 0
@@ -88,10 +92,12 @@ enum StartupResult: Equatable {
     init(service: (any AutostartService)? = nil, application: (any MainAppLoginItem)? = nil) {
         self.service = service
         self.application = application
+        if application == nil { appState = .unavailable }
     }
 
     var busy: Bool { checking || applying }
-    var appAvailable: Bool { application != nil }
+    var appEnabled: Bool { appState == .on }
+    var appAvailable: Bool { application != nil && (appState == .on || appState == .off) }
     var runtimeReading: Reading {
         let value: (String, Condition) = switch snapshot?.runtime {
         case .running: ("Loaded and running", .good)
@@ -141,7 +147,9 @@ enum StartupResult: Equatable {
 
     // Called by the explicit button only. Passive HTTP health is not a job inspection.
     func check() {
-        guard !busy, preview == nil, let service else { return }
+        guard !busy, preview == nil else { return }
+        appState = application?.status() ?? .unavailable
+        guard let service else { return }
         checking = true
         result = nil
         work = Task {
@@ -157,7 +165,7 @@ enum StartupResult: Equatable {
     }
 
     func reviewApplication(enable: Bool) {
-        guard !busy, preview == nil, appAvailable else { return }
+        guard !busy, preview == nil, appAvailable, enable != appEnabled else { return }
         preview = .application(enable: enable)
     }
 
@@ -198,11 +206,20 @@ enum StartupResult: Equatable {
                 result = accepted && complete ? (enable ? .enabled : .disabled) : .partial
             case .application(let enable):
                 guard let application else { return }
+                let current = application.status()
+                guard current == appState, appAvailable, enable != appEnabled else {
+                    appState = current
+                    result = .changed
+                    return
+                }
+                var accepted = false
                 do {
                     if enable { try application.register() } else { try application.unregister() }
-                    appEnabled = try application.isEnabled()
-                    result = appEnabled == enable ? .appChanged : .appFailed
-                } catch { result = .appFailed }
+                    accepted = true
+                } catch { /* Always read back; macOS may require approval. */ }
+                appState = application.status()
+                if appState == .approval { result = .appApproval }
+                else { result = accepted && appState == (enable ? .on : .off) ? .appChanged : .appFailed }
             }
         }
     }
