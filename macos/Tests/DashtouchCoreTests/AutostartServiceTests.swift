@@ -137,14 +137,15 @@ private final class TrustFixture: Sendable {
     func service(output: Data) -> HelperAutostartService {
         let trust = HelperTrust(host: URL(fileURLWithPath: root, isDirectory: true), node: { [self] url in
             let problem = fault.withLock { $0 }
-            let file = url.path == executable
-            if file && problem == .missing { throw Fault.missing }
+            let file = url.path == executable || url.path == root + "/Contents/MacOS/Dashtouch"
+            if url.path == executable && problem == .missing { throw Fault.missing }
             var mode: mode_t = file ? 0o100755 : 0o40755
             if problem == .linkedDirectory && url.path == root + "/Contents/Helpers" { mode = 0o120777 }
-            if file && problem == .linkedExecutable { mode = 0o120755 }
-            if file && problem == .setID { mode |= 0o4000 }
+            if url.path == executable && problem == .linkedExecutable { mode = 0o120755 }
+            if url.path == executable && problem == .setID { mode |= 0o4000 }
             if problem == .writable && url.path == bundle { mode |= 0o020 }
-            return .init(mode: mode, trustedOwner: problem != .foreignOwner, executable: problem != .nonExecutable)
+            return .init(mode: mode, trustedOwner: problem != .foreignOwner,
+                         executable: url.path != executable || problem != .nonExecutable)
         }, validate: { [self] url, role in
             events.withLock { $0.append(url.path) }
             let problem = fault.withLock { $0 }
