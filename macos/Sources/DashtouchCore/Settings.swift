@@ -22,7 +22,7 @@ enum SettingsPane: String, CaseIterable {
 
     var height: CGFloat {
         switch self {
-        case .general: UI.minHeight
+        case .general: UI.maxHeight
         case .integrations: UI.minHeight + UI.xxxl + UI.xl
         case .password: UI.passwordHeight
         case .fingers: UI.fingersHeight
@@ -67,11 +67,13 @@ enum SettingsPane: String, CaseIterable {
     private let tabs: ToolbarTabs
     private let password: PasswordModel
     private let fingers: FingersModel
+    private let startup: AutostartModel
     var onSelect: ((SettingsPane) -> Void)?
 
     init(store: StatusStore, version: AppVersion, password: PasswordModel, fingers: FingersModel) {
         self.password = password
         self.fingers = fingers
+        self.startup = store.startup
         let tabs = ToolbarTabs()
         self.tabs = tabs
         tabs.tabStyle = .toolbar
@@ -105,6 +107,7 @@ enum SettingsPane: String, CaseIterable {
     }
 
     private func apply(_ pane: SettingsPane) {
+        if pane != .general { startup.dismiss() }
         if pane == .password { password.activate() } else { endPasswordEditing() }
         if pane == .fingers { fingers.activate() } else if fingers.active { fingers.deactivate() }
         window.title = pane.rawValue
@@ -122,6 +125,7 @@ enum SettingsPane: String, CaseIterable {
     }
 
     func windowWillClose(_ notification: Notification) {
+        startup.dismiss()
         endPasswordEditing()
         fingers.deactivate()
     }

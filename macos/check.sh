@@ -25,7 +25,7 @@ command -v swift >/dev/null
 swift --version
 run_swift() {
     cmd=$1; shift
-    swift "$cmd" --disable-keychain --manifest-cache none --scratch-path "$out/build" \
+    swift "$cmd" --jobs 2 --disable-keychain --manifest-cache none --scratch-path "$out/build" \
         --config-path "$out/config" --security-path "$out/security" --cache-path "$out/cache/spm" "$@"
 }
 output_file() {
@@ -49,7 +49,7 @@ metadata() {
 }
 bundle() {
     app="$out/Dashtouch.app"
-    for d in "$app" "$app/Contents" "$app/Contents/MacOS"; do
+    for d in "$app" "$app/Contents" "$app/Contents/MacOS" "$app/Contents/Resources"; do
         [ ! -L "$d" ] || exit 2
         mkdir -p "$d"
     done
@@ -68,6 +68,24 @@ bundle() {
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 
+    # Local build only. Pin the checkout's installer instead of trusting PATH
+    # or executing a program named by a mutable LaunchAgent definition.
+    helper="$repo/.venv/bin/dashtouch"
+    [ -f "$helper" ] && [ -x "$helper" ] && [ ! -L "$helper" ] || { echo 'Local helper entry point unavailable.' >&2; exit 1; }
+    locator="$app/Contents/Resources/HelperLocator.json"
+    output_file "$locator"
+    digest=$(shasum -a 256 "$helper" | cut -d ' ' -f1)
+    # An empty JSON object also parses as OpenStep. Populate as XML first so
+    # plutil doesn't try to rewrite an ambiguous, unsupported input format.
+    plutil -create xml1 "$locator"
+    plutil -insert path -string "$helper" "$locator"
+    plutil -insert sha256 -string "$digest" "$locator"
+    plutil -convert json "$locator"
+    chmod 600 "$locator"
+    [ "$(plutil -extract path raw -o - "$locator")" = "$helper" ] || exit 1
+    [ "$(plutil -extract sha256 raw -o - "$locator")" = "$digest" ] || exit 1
+    echo 'Private local helper locator and entry point digest verified.'
+
     run_swift build -c release --product Dashtouch -Xlinker -no_adhoc_codesign
     bin=$(run_swift build -c release --show-bin-path)
     bin=$(cd -P "$bin" && pwd -P)
@@ -75,6 +93,7 @@ bundle() {
     [ ! -L "$bin/Dashtouch" ] && [ -x "$bin/Dashtouch" ] || exit 1
     cp -f "$bin/Dashtouch" "$exe"
     [ -f "$exe" ] && [ -x "$exe" ] || exit 1
+    lipo "$exe" -verify_arch arm64
     commands=$(otool -l "$exe")
     case $commands in
         *LC_CODE_SIGNATURE*) echo 'Unexpected code signature.' >&2; exit 1;;
@@ -100,6 +119,9 @@ bundle() {
         for state in empty named unnamed full count place lift second success failure timeout rename delete; do
             set -- "$@" "fingers-$state-light.png" "fingers-$state-dark.png"
         done
+        for state in on off loaded-only configured-only confirmation partial-failure menu; do
+            set -- "$@" "startup-$state-light.png" "startup-$state-dark.png"
+        done
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
             output_file "$out/renders/$image"
@@ -112,7 +134,7 @@ bundle() {
     rmdir "$DASHTOUCH_EVIDENCE"
 }
 case ${1:-all} in
-    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests|FingerClientTests|FingersTests|PauseTests|FingerLifecycleTests) tests "${1:-all}" ;;
+    all|MenuTests|StatusTests|RefreshTests|SettingsRouteTests|PaneTests|EvidenceTests|KeychainWriterTests|PasswordModelTests|FingerClientTests|FingersTests|PauseTests|FingerLifecycleTests|AutostartTests|AutostartServiceTests) tests "${1:-all}" ;;
     bundle) bundle ;;
     *) echo 'Expected all, audit, bundle or an XCTest class name.' >&2; exit 2 ;;
 esac

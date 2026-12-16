@@ -33,10 +33,19 @@ struct SettingsContent: View {
     var body: some View {
         Group {
             switch pane {
-            case .general: Form { general }
+            case .general:
+                Form { general }
+                    .sheet(isPresented: Binding(get: { store.startup.preview != nil }, set: { visible in
+                        if !visible && store.startup.preview != nil { store.startup.dismiss() }
+                    })) {
+                        if let change = store.startup.preview {
+                            StartupConfirmation(change: change, cancel: store.startup.dismiss,
+                                                confirm: store.startup.confirm)
+                        }
+                    }
             case .integrations: Form { integrations }
-            case .password: PasswordPane(model: password).disabled(fingers.work != nil)
-            case .fingers: FingersPane(model: fingers).disabled(password.saving)
+            case .password: PasswordPane(model: password).disabled(fingers.work != nil || store.startup.applying)
+            case .fingers: FingersPane(model: fingers).disabled(password.saving || store.startup.applying)
             case .advanced: Form { advanced }
             case .about: Form { about }
             }
@@ -54,8 +63,10 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var general: some View {
+        StartupSection(model: store.startup, hint: store.loginHint)
+            .disabled(password.saving || fingers.work != nil)
         Section {
-            field("Check Status", "At launch and when the menu opens")
+            field("Device Status", "At launch and when the menu opens")
             field("While the Menu Is Open", "Every \(StatusStore.pollSeconds) seconds")
         } header: {
             Text("Refresh")
@@ -98,7 +109,7 @@ struct SettingsContent: View {
             if card.rows.isEmpty {
                 Text(card.subtitle).foregroundStyle(.secondary)
             } else {
-                ForEach(card.rows, id: \.name) { row in
+                ForEach(card.rows.filter { $0.name != "Next login" }, id: \.name) { row in
                     LabeledContent(row.name) { ReadingValue(reading: row).textSelection(.enabled) }
                 }
             }

@@ -30,6 +30,8 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     var identityProblem: BoardProblem?
     var fingers: FingerInventory?
     var originPort: Int?
+    // The helper's health row is based on file existence, not registration.
+    var loginPlistPresent: Bool?
 
     var identity: BoardIdentity {
         if portProblem || identityProblem == .ambiguous { return .failure(.ambiguous) }
@@ -79,6 +81,14 @@ extension StatusSnapshot {
         let health = try fields.decodeIfPresent([Health].self, forKey: .health) ?? []
         let sensors = health.filter { $0.id == "sensor" }
         sensorState = sensors.count > 1 ? "unknown" : sensors.first?.reading
+        let startup = health.filter { $0.id == "autostart" }
+        if startup.count == 1 {
+            switch startup[0].state {
+            case "ok": loginPlistPresent = true
+            case "off": loginPlistPresent = false
+            default: break
+            }
+        }
         fingers = try? FingerInventory(from: decoder)
         if fields.contains(.boardSerial), try !fields.decodeNil(forKey: .boardSerial) {
             let serial = try? fields.decode(String.self, forKey: .boardSerial)

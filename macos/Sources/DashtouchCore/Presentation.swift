@@ -83,7 +83,17 @@ extension CardReading {
 }
 
 extension StatusStore {
+    var loginHint: Bool? { failed ? nil : snapshot?.loginPlistPresent }
+
     var reading: CardReading {
-        .make(snapshot: snapshot, checked: lastSuccess, refreshing: isRefreshing, failed: failed)
+        let card = CardReading.make(snapshot: snapshot, checked: lastSuccess, refreshing: isRefreshing, failed: failed)
+        guard !card.rows.isEmpty || startup.snapshot != nil || startup.applying else { return card }
+        let rows = card.rows + [startup.loginReading(hint: loginHint)]
+        if startup.applying {
+            return CardReading(state: .checking, badge: "Updating", subtitle: "Updating startup…",
+                               rows: rows, checked: card.checked, refreshing: true, failed: false)
+        }
+        return CardReading(state: card.state, badge: card.badge, subtitle: card.subtitle, rows: rows,
+                           checked: card.checked, refreshing: card.refreshing, failed: card.failed)
     }
 }

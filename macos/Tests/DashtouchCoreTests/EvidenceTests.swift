@@ -3,6 +3,52 @@ import XCTest
 @testable import DashtouchCore
 
 final class EvidenceTests: XCTestCase {
+    @MainActor func testStartupAppearancesAndMenu() async throws {
+        let general = SettingsPane.general
+        let cases: [(String, HelperRuntime, NextLogin)] = [
+            ("on", .running, .on), ("off", .unloaded, .off),
+            ("loaded-only", .loaded, .off), ("configured-only", .unloaded, .on),
+            ("partial-failure", .unloaded, .off), ("confirmation", .running, .off)
+        ]
+        for (name, runtime, next) in cases {
+            let agent = FakeAgent(runtime, next, pinned: true)
+            let model = AutostartModel(service: agent)
+            let store = StatusStore(startup: model, fetch: { throw CancellationError() }, now: { Fixtures.time })
+            store.accept(FingerHarness.status([1, 3, 5]))
+            model.check()
+            await model.work?.value
+            XCTAssertEqual(agent.calls, [.inspect])
+            if name == "confirmation" {
+                model.review(enable: true)
+                let sheet = StartupConfirmation(change: try XCTUnwrap(model.preview), cancel: model.dismiss,
+                                                confirm: model.confirm)
+                try Offscreen.capture(sheet, name: "startup-confirmation", width: UI.fingerSheetWidth)
+                sheet.cancel()
+                XCTAssertEqual(agent.fileWrites, 0)
+                continue
+            }
+            if name == "partial-failure" {
+                agent.onApply = { [unowned agent] _ in
+                    agent.state = FakeAgent(.unloaded, .on, pinned: true).state
+                    return false
+                }
+                model.review(enable: true)
+                model.confirm()
+                await model.work?.value
+                await store.request?.value
+                XCTAssertEqual(model.result, .partial)
+            }
+            let view = SettingsContent(pane: general, store: store, version: .current,
+                                       password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
+            try Offscreen.capture(view, name: "startup-\(name)", width: UI.settingsWidth, height: general.height)
+            if name == "on" {
+                XCTAssertEqual(store.reading.rows.count, 5)
+                let card = StatusCard(reading: store.reading, copy: { _ in XCTFail() })
+                try Offscreen.capture(card, name: "startup-menu", width: UI.cardWidth)
+            }
+        }
+    }
+
     @MainActor func testFingerListAndCountAppearances() async throws {
         typealias H = FingerHarness
         let names = [1: "Left thumb", 2: "Right index", 5: "Right thumb", 9: "Left index"]
@@ -45,7 +91,7 @@ final class EvidenceTests: XCTestCase {
         await h.run(.enrol(1))
         XCTAssertEqual(captured, ["place", "lift", "second"])
         XCTAssertEqual(h.model.phase, .result(.enrolled))
-        XCTAssertTrue(h.store.reading.rows.last?.value == "1 of 200")
+        XCTAssertTrue(h.store.reading.rows.first { $0.name == "Enrolled" }?.value == "1 of 200")
         try Offscreen.capture(FingerSheet(model: h.model), name: "fingers-success", width: UI.fingerSheetWidth)
         for (name, outcome) in [("failure", FingerResult.failure), ("timeout", .timeout)] {
             let attempt = H()
