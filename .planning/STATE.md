@@ -1,6 +1,6 @@
 ---
 gsd_state_version: '1.0'
-status: planning
+status: executing
 progress:
   total_phases: 6
   completed_phases: 4
@@ -22,7 +22,7 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 
 Phase: 5 of 6 (Helper at Login)
 Plan: 0 of 2 complete in current phase
-Status: Planning and review before execution.
+Status: Reviewed the plans; implementation authorised with fake-only verification.
 Last activity: 2026-12-16 — Confirmed the gap between registration, running state and the next-login plist.
 
 Phase progress: [███████░░░] 4/6 (67%)
