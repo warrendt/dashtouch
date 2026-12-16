@@ -1,10 +1,10 @@
 ---
 gsd_state_version: '1.0'
-status: paused
+status: planning
 progress:
   total_phases: 6
   completed_phases: 5
-  total_plans: 10
+  total_plans: 13
   completed_plans: 10
   percent: 83
 ---
@@ -16,14 +16,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 5 complete. Distribution awaits separate authorisation.
+**Current focus:** Phase 6, Distribution. Local build, signing and notarisation authorised.
 
 ## Current Position
 
-Phase: 5 of 6 (Helper at Login)
-Plan: 2 of 2 complete in current phase
-Status: Unsigned local build and fake-only verification complete.
-Last activity: 2026-12-16 — 89 XCTest cases, 346 pytest cases and 92 verified offscreen PNGs. Real agent listing and plist digest matched.
+Phase: 6 of 6 (Distribution)
+Plan: 0 of 3 complete in current phase
+Status: Planning and preflight.
+Last activity: 2026-12-16 — Confirmed public signing identity, release tool availability and immutable baseline.
 
 Phase progress: [████████░░] 5/6 (83%)
 
@@ -41,7 +41,7 @@ Total plans completed: 10 across five phases.
 
 ### Pending Todos
 
-- Keep menu-app registration off and defer the real system adapter to Phase 6.
+- Verify the portable helper, optional app login and the final extracted artefact. Stop at any Apple account blocker.
 
 ### Blockers/Concerns
 
@@ -51,5 +51,5 @@ Total plans completed: 10 across five phases.
 ## Session Continuity
 
 Last session: 2026-12-16
-Stopped at: Phase 5 verified, before Phase 6.
-Resume file: .planning/ROADMAP.md
+Current position: Phase 6 planning.
+Resume file: .planning/phases/06-distribution/06-CONTEXT.md

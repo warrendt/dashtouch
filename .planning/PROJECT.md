@@ -31,7 +31,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 
 ## Context and constraints
 
-The 16 December brief authorises Phase 5 login autostart, using fake services, simulated login and isolated files only. No real job operations, hardware, signing or deployment. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim; record app choices in planning.
+The Phase 6 brief authorises local Developer ID signing and notarisation only with existing credentials. Stop for any Apple account, certificate or agreement blocker. No installation, real job operations, hardware or public distribution. Keep work on `yd-esp32-s3`, local commits only. No push, merge, force-push or branch deletion. Use the configured planner role. Keep the [shared design spec](../docs/design/MACOS-UI-SPEC.md) verbatim.
 
 For development and verification, use synthetic inputs, mock services and isolated storage. No real passwords or notary secrets, signed-in GUI automation, writes in the user's home, paid resources or Apple agreements. Use the brief's external scratch directory for all temporary files, build products, test output and screenshots. Keep machine paths and run reports out of Git. A release prerequisite that cannot be met under these rules is a blocker, not permission to proceed.
 

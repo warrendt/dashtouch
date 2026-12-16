@@ -1,0 +1,3 @@
+# Signed startup preference
+
+Follow the [shared contract](../../../docs/design/MACOS-UI-SPEC.md) and existing General Settings layout. Keep **Open Dashtouch at login** separate from helper startup. Opt-in only: show unchecked, off, on, approval required and unavailable accurately. Checking does not register anything. Changing requires a preview with an explicit confirmation. Verify the observed system state before claiming success. Give a plain next step for denied or pending approval. Capture the changed content offscreen in both appearances with fake login items. No automatic System Settings navigation.

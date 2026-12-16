@@ -96,11 +96,16 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 ### Phase 6: Distribution
 **Goal**: Users receive a verifiable Developer ID signed and notarised app only after the safety decision and release checks pass.
 **Depends on**: Phase 3, Phase 4, Phase 5
-**Requirements**: DIST-01
+**Requirements**: DIST-01, DIST-02, DIST-03
 **Success Criteria** (what must be TRUE):
   1. A reviewer can verify the distributed build's Developer ID signature and notarisation against evidence for that same build.
-  2. Isolated installation and launch checks pass for that build. Missing evidence or unavailable signing prerequisites block release. Explain remaining typing risks.
-**Plans**: TBD
+  2. The final ZIP verifies after extraction into scratch without relying on checkout paths or the developer's environment. No desktop launch; interactive installation checks are reserved for the owner.
+  3. A fixed, same-team nested helper and the independent opt-in app login item preserve earlier behaviour. Any signing, agreement or account blocker stops release.
+**Plans**: Two parallel implementation tracks, followed by a single release gate.
+
+- [ ] [06-01](phases/06-distribution/06-01-PLAN.md) — Frozen helper and portable agent contract.
+- [ ] [06-02](phases/06-distribution/06-02-PLAN.md) — Verify the embedded helper and implement opt-in app login.
+- [ ] [06-03](phases/06-distribution/06-03-PLAN.md) — Assemble, sign, notarise, staple and assess the archive.
 
 ## Progress
 
@@ -113,4 +118,4 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
 | 4. Finger Enrolment and Names | 2/2 | Complete, fake verified | 2026-12-15 |
 | 5. Helper at Login | 2/2 | Complete, fake verified | 2026-12-16 |
-| 6. Distribution | 0/TBD | Not started | - |
+| 6. Distribution | 0/3 | Planning | - |

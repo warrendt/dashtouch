@@ -1,0 +1,13 @@
+# Phase 6: Distribution · 2026-12-16
+
+<domain>
+Release the macOS 15+ arm64 accessory and its existing helper together. The release brief authorises local Developer ID signing and submission to Apple's notary service using the existing stored profile by name only. It does not authorise accepting terms, changing accounts, provisioning credentials, installing the app, altering real jobs, exercising hardware or publishing anything.
+</domain>
+
+<decisions>
+- **D-01 / DIST-02:** Freeze a console-mode helper as an onedir application nested in `Contents/Helpers/DashtouchHelper.app`. Include its runtime, web resources, template and notices. Exclude the checkout, tests, user data, firmware and secrets. Use a stable internal path and verify the helper's Developer ID, bundle identifier and team against the parent before executing the three fixed startup operations. No absolute launcher locator or executable digest pin. Use `run` in the frozen LaunchAgent. Reject foreign job definitions, including legacy source installs; the owner can migrate with the previous CLI's guarded removal and retained pin.
+- **D-02 / DIST-03:** Offer a separate, default-off menu-app login preference using `SMAppService.mainApp` behind the existing protocol. Read its state on explicit inspection and verify user-confirmed changes. Handle approval-required and unavailable states. Never exercise real registration during this work.
+- **D-03 / DIST-01:** Keep the `DashboardTouch` file-based generic-password contract with the exact effective board account. Retain the loopback API, confirmation and pause guards. Direct distribution without sandbox, shared access groups, JIT, debug, unsigned code or library-validation exceptions. Sign nested native code first and outer app last with the same Developer ID Application identity, hardened runtime and secure timestamp. Do not deep-sign the release.
+- **D-04:** Require isolated fake-only regression tests, synthetic offscreen PNG pairs, package audit, static signature checks, ZIP submission with wait, notary log and accepted status, staple the app, create a new ZIP, extract and verify the actual deliverable. Stop on any account, agreement, membership or signing authority blocker, recording the exact error; never substitute a different signing method. No profile secret, identity metadata, personal paths or run logs in Git.
+- **D-05:** Scratch-only home, caches and build products. Read-only before/after LaunchAgents listing, target hash and process identity. No service-control commands, GUI launch, real login item registration, home writes, paid resources, simulators, push, merge, release, tag or cask. Retain evidence in the external phase folder.
+</decisions>
