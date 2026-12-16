@@ -8,6 +8,16 @@ The client re-reads the helper's published `~/.dashtouch/webui-url` before each 
 
 The app refreshes on launch, when opening the menu, every five seconds while the menu is visible, and on Refresh (⌘R) or Re-check in Integrations. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
 
+## Installing or updating on Apple Silicon
+
+Verify the supplied SHA-256, extract the ZIP and place the whole `Dashtouch.app` in a stable location such as `/Applications` before enabling startup. The nested `Contents/Helpers/DashtouchHelper.app` includes the Python runtime, dependencies and web assets. No checkout or separate Python installation is required. Leave the nested app in place.
+
+If a development helper is installed, first ensure you have independent login access. Note any port pin and stop any manually run instance. Use the matching checkout's `.venv/bin/dashtouch uninstall-agent` to remove its own job and preserve the pin before enabling the bundled job. Do not run competing helpers. The installed helper intentionally refuses to replace a different installation's job. Existing pairing, finger labels and the board-specific Keychain account stay in place. New-board provisioning and firmware tools are development-only.
+
+Launch the installed app and choose **General → Check Status → Start helper at login**. Review and verify the job. For an offline diagnostic, run the nested `Contents/Helpers/DashtouchHelper.app/Contents/MacOS/dashtouch` executable with `self-check`. The host verifies the code signatures, expected identifiers and matching Developer ID team before issuing any of the three helper startup commands.
+
+For an update, verify the new archive first. Disable helper startup using the previous installation, quit, replace the entire app at the same path, then reopen and re-enable the helper. Verify the port pin and both status readings. Do not move or remove an app with its job still enabled: the plist uses the absolute executable path.
+
 ## General → Startup
 
 Choose **Check Status** to inspect `com.dashtouch.helper`. Opening the app or Settings, menu polling and ordinary Refresh do not run launch-service commands. Before the first inspection, the menu can show the helper’s file-presence hint. It cannot determine registration from a reachable HTTP endpoint: a manually started helper can respond too.
@@ -18,7 +28,7 @@ Choose **Check Status** to inspect `com.dashtouch.helper`. Opening the app or Se
 
 The installer preserves `DASHTOUCH_SERIAL_PORT` unless the CLI explicitly supplies another port. Disabling saves only that pin in the owner-only `~/.dashtouch/agent-port` file before removing the plist, so a later reinstall can restore it. If this fails, the helper keeps the original login file. A manually edited, foreign or redirected plist needs manual review before the app can manage it.
 
-**Open Dashtouch at login** is separate and off by default. The helper can run without a visible menu app. This unsigned build has no menu-app registration adapter. The signed phase can add an opt-in `SMAppService.mainApp` adapter behind the tested interface.
+**Open Dashtouch at login** is separate and off by default. The helper can run without a visible menu app. Check Status reads the existing menu-app preference without changing it. A verified Developer ID host can request a change through `SMAppService.mainApp` only after confirmation. If approval is pending, check System Settings → General → Login Items and then Check Status again.
 
 ## Fingers
 
@@ -44,14 +54,16 @@ Cancelling, closing Settings or switching panes clears the editor and revokes an
 
 ## Local verification
 
-From the repo root, set `SCRATCH` to an existing, private, absolute directory outside the checkout and home. Then run:
+From the repo root, set `SCRATCH` to a fresh private absolute directory outside the checkout and home. Set `FREEZE_PY` to an isolated arm64 CPython 3.12 interpreter with the [pinned build dependencies](../helper/freeze-requirements.txt). Choose a standalone runtime targeting macOS 15 or earlier and verify the freezer wheel against its official PyPI SHA-256. Supply the [pyserial 3.5 licence](https://raw.githubusercontent.com/pyserial/pyserial/v3.5/LICENSE.txt) at `$SCRATCH/audit/pyserial-license.txt`; the freezer checks its hash. Then run:
 
 ```sh
 sh macos/check.sh audit
 sh macos/check.sh all
+sh helper/freeze.sh
 sh macos/check.sh bundle
+sh macos/verify-distribution.sh staged
 ```
 
-`audit` inventories source locations without printing source text, and rejects forbidden sinks in password-handling files and live adapters in tests. Review indirect flows separately. `all` runs the synthetic XCTest suite with fake HTTP, scripted command responses, controlled time and in-memory Keychain drivers. `bundle` builds a local unsigned `Dashtouch.app`, validates its metadata and executable, and runs the offscreen render tests. The script puts build products, test logs, isolated preferences and paired PNGs under `SCRATCH`. The image checks use SwiftUI content and hidden windows. They do not show the live status bar or interact with a running helper.
+`audit` checks password-handling files and rejects live adapters in fixtures. `all` runs the synthetic XCTest suite with fake HTTP, scripted command responses, controlled time and in-memory Keychain drivers. `bundle` assembles the app before release signing and runs the offscreen render tests. Build products, logs, isolated preferences and paired PNGs stay under `SCRATCH`.
 
-The unsigned bundle is a local build artefact. Assembly requires the checkout's `.venv/bin/dashtouch` launcher and records its location and SHA-256 in the scratch bundle only. The app uses this fixed launcher for the three agent operations; it never chooses a program from a user plist or PATH. Rebuild if the checkout moves or the launcher changes. The digest covers the launcher, not all Python code. A portable, signed helper distribution, notarisation and installed launch checks belong to the distribution phase.
+Staging is not distribution. With release authorisation, sign embedded libraries and extensions, the helper application, then the host with the same Developer ID Application identity, hardened runtime, secure timestamp and no additional entitlements. Use `codesign --verify --deep --strict` for verification, not deep signing. Run `sh macos/verify-distribution.sh signed` before submission. Archive with `ditto`, submit the ZIP using the approved stored profile and require an accepted log matching that ZIP. Staple and validate the app, then create a new ZIP. Verify its checksum and extract to `$SCRATCH/extracted/Dashtouch.app`. `sh macos/verify-distribution.sh extracted` checks the contents, signed binary hashes, ticket and Gatekeeper assessment. Distribute only the post-staple ZIP. See [Apple's notarisation workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).

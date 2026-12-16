@@ -11,7 +11,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 - [x] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item. [Verified with mocks](phases/03-password-storage/03-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 4: Finger Enrolment and Names** - Enrol, name and delete through the helper. [Verified with fakes](phases/04-finger-enrolment-and-names/04-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration. [Verified with fakes](phases/05-helper-at-login/05-VERIFICATION.md), 2026-12-16.
-- [ ] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation.
+- [x] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation. [Verified from the final ZIP](phases/06-distribution/06-VERIFICATION.md), 2026-12-16.
 
 ## Phase Details
 
@@ -103,9 +103,9 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   3. A fixed, same-team nested helper and the independent opt-in app login item preserve earlier behaviour. Any signing, agreement or account blocker stops release.
 **Plans**: Two parallel implementation tracks, followed by a single release gate.
 
-- [ ] [06-01](phases/06-distribution/06-01-PLAN.md) — Frozen helper and portable agent contract.
-- [ ] [06-02](phases/06-distribution/06-02-PLAN.md) — Verify the embedded helper and implement opt-in app login.
-- [ ] [06-03](phases/06-distribution/06-03-PLAN.md) — Assemble, sign, notarise, staple and assess the archive.
+- [x] [06-01](phases/06-distribution/06-01-PLAN.md) — Frozen helper and portable agent contract.
+- [x] [06-02](phases/06-distribution/06-02-PLAN.md) — Verify the embedded helper and implement opt-in app login.
+- [x] [06-03](phases/06-distribution/06-03-PLAN.md) — Assemble, sign, notarise, staple and assess the archive.
 
 ## Progress
 
@@ -118,4 +118,4 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
 | 4. Finger Enrolment and Names | 2/2 | Complete, fake verified | 2026-12-15 |
 | 5. Helper at Login | 2/2 | Complete, fake verified | 2026-12-16 |
-| 6. Distribution | 0/3 | Planning | - |
+| 6. Distribution | 3/3 | Complete, local ZIP verified | 2026-12-16 |

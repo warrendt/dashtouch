@@ -1,12 +1,14 @@
 ---
 phase: "06"
 slug: distribution
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 ---
 
 # Distribution verification boundary
+
+Complete under the authorised noninteractive scope. See [the release evidence](06-VERIFICATION.md).
 
 | Requirement | Evidence gate |
 |---|---|

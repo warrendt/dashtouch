@@ -35,9 +35,9 @@
 - [x] **AUTO-01**: The user can enable or disable `com.dashtouch.helper` at login, distinguish current registration from future startup, retain any serial-port pin and recover from partial changes.
 - [x] **AUTO-02**: The helper removes only its own verified plist after unloading and retains its configured serial-port pin across reinstall and simulated login.
 - [x] **AUTO-03**: Menu-app autostart is a separate, off-by-default choice with fake-only registration tests until the signed phase.
-- [ ] **DIST-01**: The user receives a Developer ID signed, notarised app with evidence of signature, notarisation and installation checks in an isolated environment.
-- [ ] **DIST-02**: A relocatable, verified helper and its dependencies ship with the app. Updates retain the existing data, Keychain and login job contracts without relying on a checkout.
-- [ ] **DIST-03**: The signed app offers separately confirmed, off-by-default menu-app registration and accurately reports approval or failure. Tests use only fakes.
+- [x] **DIST-01**: The user receives a Developer ID signed, notarised app with evidence of signature, notarisation and installation checks in an isolated environment.
+- [x] **DIST-02**: A relocatable, verified helper and its dependencies ship with the app. Updates retain the existing data, Keychain and login job contracts without relying on a checkout.
+- [x] **DIST-03**: The signed app offers separately confirmed, off-by-default menu-app registration and accurately reports approval or failure. Tests use only fakes.
 
 All system/data changes follow spec §9: preview scope without displaying secrets, confirm once, serialise operations, show result and refresh. Tests and evidence must follow [project constraints](PROJECT.md).
 
@@ -66,8 +66,8 @@ No additional feature commitments. Keep existing setup, pairing and recovery pat
 | AUTO-01 | Phase 5 | Complete |
 | AUTO-02 | Phase 5 | Complete |
 | AUTO-03 | Phase 5 | Complete |
-| DIST-01 | Phase 6 | Pending |
-| DIST-02 | Phase 6 | Pending |
-| DIST-03 | Phase 6 | Pending |
+| DIST-01 | Phase 6 | Complete |
+| DIST-02 | Phase 6 | Complete |
+| DIST-03 | Phase 6 | Complete |
 
 Coverage: 20/20 v1 requirements mapped exactly once in the [roadmap](ROADMAP.md).

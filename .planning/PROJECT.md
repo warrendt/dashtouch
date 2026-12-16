@@ -22,7 +22,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 - [x] Confirmed direct Keychain update with [mock-only verification](phases/03-password-storage/03-VERIFICATION.md).
 - [x] Guided enrolment, naming and deletion with [fake-only verification](phases/04-finger-enrolment-and-names/04-VERIFICATION.md).
 - [x] Helper autostart with [isolated launch-service and simulated login verification](phases/05-helper-at-login/05-VERIFICATION.md).
-- [ ] Developer ID signed and notarised distribution with verifiable release evidence.
+- [x] Developer ID signed, notarised and stapled arm64 distribution with [release evidence](phases/06-distribution/06-VERIFICATION.md).
 
 ### Out of Scope
 
@@ -44,6 +44,6 @@ For development and verification, use synthetic inputs, mock services and isolat
 | Retain the helper as sole hardware and label owner | Avoid serial contention and racing its label normalisation/pruning | Required |
 | Resolve the actual board account before any write | The daemon now publishes its effective serial. Confirm the full account and recheck before dispatch. | Implemented, mock verified |
 | Treat registration separately from plist presence | Current runtime and next-login configuration can disagree | Implemented, fake verified |
-| Keep the menu app off at login by default | The helper can run on its own. Menu startup is a separate opt-in. | Real registration deferred until signed distribution |
+| Keep the menu app off at login by default | The helper can run on its own. Menu startup is a separate opt-in. | Signed adapter implemented, tested through fakes |
 
-Last updated: 2026-12-16, Phase 5 verified.
+Last updated: 2026-12-16, Phase 6 local distribution verified.
