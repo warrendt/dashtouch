@@ -49,6 +49,11 @@ metadata() {
 }
 bundle() {
     app="$out/Dashtouch.app"
+    helper="$out/frozen/DashtouchHelper.app"
+    [ -x "$helper/Contents/MacOS/dashtouch" ] && [ ! -L "$helper" ] || {
+        echo 'Build the portable helper first with helper/freeze.sh.' >&2; exit 1
+    }
+    [ ! -e "$app" ] || { echo 'Use a fresh destination to avoid stale bundle files.' >&2; exit 1; }
     for d in "$app" "$app/Contents" "$app/Contents/MacOS" "$app/Contents/Resources"; do
         [ ! -L "$d" ] || exit 2
         mkdir -p "$d"
@@ -68,23 +73,10 @@ bundle() {
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 
-    # Local build only. Pin the checkout's installer instead of trusting PATH
-    # or executing a program named by a mutable LaunchAgent definition.
-    helper="$repo/.venv/bin/dashtouch"
-    [ -f "$helper" ] && [ -x "$helper" ] && [ ! -L "$helper" ] || { echo 'Local helper entry point unavailable.' >&2; exit 1; }
-    locator="$app/Contents/Resources/HelperLocator.json"
-    output_file "$locator"
-    digest=$(shasum -a 256 "$helper" | cut -d ' ' -f1)
-    # An empty JSON object also parses as OpenStep. Populate as XML first so
-    # plutil doesn't try to rewrite an ambiguous, unsupported input format.
-    plutil -create xml1 "$locator"
-    plutil -insert path -string "$helper" "$locator"
-    plutil -insert sha256 -string "$digest" "$locator"
-    plutil -convert json "$locator"
-    chmod 600 "$locator"
-    [ "$(plutil -extract path raw -o - "$locator")" = "$helper" ] || exit 1
-    [ "$(plutil -extract sha256 raw -o - "$locator")" = "$digest" ] || exit 1
-    echo 'Private local helper locator and entry point digest verified.'
+    mkdir "$app/Contents/Helpers"
+    ditto "$helper" "$app/Contents/Helpers/DashtouchHelper.app"
+    cp ../LICENSE "$app/Contents/Resources/LICENSE"
+    echo 'Embedded the portable helper; no external launcher locator.'
 
     run_swift build -c release --product Dashtouch -Xlinker -no_adhoc_codesign
     bin=$(run_swift build -c release --show-bin-path)
@@ -92,12 +84,19 @@ bundle() {
     case "$bin/" in "$out/build/"*) ;; *) exit 2;; esac
     [ ! -L "$bin/Dashtouch" ] && [ -x "$bin/Dashtouch" ] || exit 1
     cp -f "$bin/Dashtouch" "$exe"
+    strip -S "$exe"
+    # The local Swift driver may add a build-machine Xcode search path even
+    # though all Swift libraries used by this target are supplied by macOS.
+    otool -l "$exe" | sed -n 's/^[[:space:]]*path \(\/.*\.xctoolchain\/usr\/lib\/swift[^)]*\) (offset .*$/\1/p' |
+    while IFS= read -r path; do
+        install_name_tool -delete_rpath "$path" "$exe"
+    done
     [ -f "$exe" ] && [ -x "$exe" ] || exit 1
     lipo "$exe" -verify_arch arm64
     commands=$(otool -l "$exe")
     case $commands in
         *LC_CODE_SIGNATURE*) echo 'Unexpected code signature.' >&2; exit 1;;
-        *LC_MAIN*) echo "Unsigned executable: $exe";;
+        *LC_MAIN*) echo "Staged arm64 executable before Developer ID signing: $exe";;
         *) echo 'Missing Mach-O entry point.' >&2; exit 1;;
     esac
 
@@ -121,6 +120,9 @@ bundle() {
         done
         for state in on off loaded-only configured-only confirmation partial-failure menu; do
             set -- "$@" "startup-$state-light.png" "startup-$state-dark.png"
+        done
+        for state in unchecked off on approval unavailable confirmation; do
+            set -- "$@" "app-login-$state-light.png" "app-login-$state-dark.png"
         done
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
