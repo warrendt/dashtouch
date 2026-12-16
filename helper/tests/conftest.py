@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from dashtouch_helper import serial_link, webui
+from dashtouch_helper import cli, serial_link, webui
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +11,9 @@ def no_live_probes(monkeypatch, tmp_path):
         pytest.fail("unexpected live probe")
 
     monkeypatch.setenv("HOME", str(tmp_path))  # includes health's LaunchAgent check
+    # The CLI resolves these at import time, before HOME is redirected.
+    monkeypatch.setattr(cli, "PLIST_PATH", tmp_path / "Library" / "LaunchAgents" / "com.dashtouch.helper.plist")
+    monkeypatch.setattr(cli, "LOG_DIR", tmp_path / "Library" / "Logs" / "dashtouch")
     monkeypatch.setattr(serial_link.serial, "Serial", forbidden)
     monkeypatch.setattr(serial_link.serial.tools.list_ports, "comports", forbidden)
     monkeypatch.setattr("ctypes.CDLL", forbidden)
@@ -37,6 +40,8 @@ def never_touch_the_real_keychain(monkeypatch):
 
     def guarded_run(args, *a, **kw):
         argv0 = args[0] if isinstance(args, (list, tuple)) and args else args
+        if str(argv0).split("/")[-1] == "launchctl":
+            pytest.fail("unexpected live launch service call; inject a recording fake")
         if isinstance(argv0, str) and argv0.split("/")[-1] == "security":
             raise AssertionError(
                 "a test tried to run the real `security` binary: "

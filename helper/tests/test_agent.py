@@ -104,6 +104,7 @@ def snapshot(root):
 
 
 def test_status_cli_ignores_nested_running_and_writes_nothing(service, tmp_path, monkeypatch, capsys):
+    service.state = 'waiting'
     service.body = '\tother = {\n\t\tstate = running\n\t}\n\tstate = waiting'
     monkeypatch.setattr(sys, 'argv', ['dashtouch', 'agent-status'])
     before = snapshot(tmp_path)
@@ -157,6 +158,25 @@ def test_status_unreadable_plist_preserves_runtime(service, capsys):
         assert (report['runtime'], report['next_login']) == ('running', 'unknown')
     finally:
         path.chmod(0o600)
+
+
+def test_lookup_failure_is_not_absence(service, monkeypatch, capsys):
+    path = managed()
+    def unverified(cmd, **kwargs):
+        assert cmd[1] == 'print'
+        return subprocess.CompletedProcess(cmd, 113, '', 'Could not find domain')
+    monkeypatch.setattr(cli.subprocess, 'run', unverified)
+    assert status(capsys)['runtime'] == 'unknown'
+    assert change('uninstall') != 0
+    assert path.is_file()
+
+
+def test_guarded_enable_blocks_if_plist_appears_after_review(service, capsys):
+    revision = status(capsys)['revision']
+    path = managed()
+    before = path.read_bytes()
+    assert change('install', revision) != 0
+    assert path.read_bytes() == before and set(service.calls) == {'print'}
 
 
 def change(action, revision=None, port=None):

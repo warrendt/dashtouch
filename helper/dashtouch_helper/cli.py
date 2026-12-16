@@ -21,7 +21,7 @@ import urllib.request
 import webbrowser
 
 from . import daemon as daemon_mod
-from . import keychain, serial_link, webui
+from . import agent, keychain, serial_link, webui
 
 REPO = pathlib.Path(__file__).parents[2]
 SECRETS_PATH = REPO / "firmware" / "dashtouch" / "secrets.h"
@@ -94,10 +94,8 @@ def render_plist(python: str, workdir: str, port: str | None = None) -> str:
     tmpl = (pathlib.Path(__file__).parent / "launchd_template.plist").read_text()
     extra_env = (f"<key>{daemon_mod.PORT_ENV}</key><string>{html.escape(port)}</string>"
                  if port else "")
-    return (tmpl.replace("{python}", python)
-                .replace("{workdir}", workdir)
-                .replace("{logdir}", str(LOG_DIR))
-                .replace("{extra_env}", extra_env))
+    return tmpl.format(python=html.escape(python), workdir=html.escape(workdir),
+                       logdir=html.escape(str(LOG_DIR)), extra_env=extra_env)
 
 
 AGENT_SERVICE = "com.dashtouch.helper"
@@ -592,66 +590,36 @@ def cmd_doctor(args) -> int:
     return 0
 
 
-def cmd_install_agent(args) -> int:
-    """Install the helper as a launch agent using the modern launchctl API."""
-    PLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    PLIST_PATH.write_text(render_plist(sys.executable, str(REPO),
-                                       getattr(args, "port", None)))
+def _login_agent() -> agent.Agent:
+    return agent.Agent(PLIST_PATH, LOG_DIR, _agent_domain(), AGENT_SERVICE, daemon_mod.PORT_ENV,
+                       lambda port: render_plist(sys.executable, str(REPO), port).encode(),
+                       subprocess.run)
 
-    uid = os.getuid()
-    domain = f"gui/{uid}"
-    service_name = "com.dashtouch.helper"
 
-    # 1. Tear down first, tolerating absence
-    subprocess.run(["launchctl", "bootout", f"{domain}/{service_name}"],
-                   capture_output=True, check=False)
-
-    # 2. Load with the modern API
-    try:
-        result = subprocess.run(["launchctl", "bootstrap", domain, str(PLIST_PATH)],
-                                capture_output=True, check=True, text=True)
-    except subprocess.CalledProcessError as e:
-        print("launchctl bootstrap failed:")
-        if e.stderr:
-            print(e.stderr.strip())
-        return 1
-
-    # 3. Verify it took
-    result = subprocess.run(["launchctl", "print", f"{domain}/{service_name}"],
-                            capture_output=True, text=True)
-    if result.returncode != 0:
-        print("launchctl accepted it but the helper isn't registered — something's off")
-        return 1
-
-    print("Installed and started. It now runs whenever you're logged in.")
-    print(f"Logs: {LOG_DIR / 'helper.log'}")
-    print()
-    print("To stop it later, run:")
-    print(f"  launchctl bootout gui/$(id -u)/com.dashtouch.helper")
-    print("Or use the `dashtouch uninstall-agent` command.")
+def cmd_agent_status(args) -> int:
+    print(json.dumps(_login_agent().inspect().public()))
     return 0
+
+
+def _change_agent(args, enable: bool) -> int:
+    manager = _login_agent()
+    try:
+        manager.change(enable, getattr(args, 'expect_revision', None), getattr(args, 'port', None))
+    except (agent.AgentError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(str(exc) if isinstance(exc, agent.AgentError) else "Unable to finish the startup change.")
+        observed = manager.inspect().public()
+        print(f"Helper now: {observed['runtime']}. Next login: {observed['next_login']}.")
+        return 1
+    print("Installed and started." if enable else "Uninstalled. The helper won't start on your next login.")
+    return 0
+
+
+def cmd_install_agent(args) -> int:
+    return _change_agent(args, True)
 
 
 def cmd_uninstall_agent(args) -> int:
-    """Remove the launch agent."""
-    uid = os.getuid()
-    domain = f"gui/{uid}"
-    service_name = "com.dashtouch.helper"
-
-    # Bootout and confirm it's gone
-    result = subprocess.run(["launchctl", "bootout", f"{domain}/{service_name}"],
-                            capture_output=True, text=True)
-
-    # Verify it's gone
-    verify = subprocess.run(["launchctl", "print", f"{domain}/{service_name}"],
-                            capture_output=True, text=True)
-    if verify.returncode == 0:
-        print("Couldn't unload the helper — something's off")
-        return 1
-
-    print("Uninstalled. The helper won't start on your next login.")
-    return 0
+    return _change_agent(args, False)
 
 
 def main() -> None:
@@ -671,7 +639,10 @@ def main() -> None:
     sub.add_parser("doctor", help="quick health check")
     p_agent = sub.add_parser("install-agent", help="run the helper automatically at login")
     p_agent.add_argument("--port", help="only talk to this serial port, e.g. /dev/cu.usbmodem1101")
-    sub.add_parser("uninstall-agent", help="stop running the helper at login")
+    p_remove = sub.add_parser("uninstall-agent", help="stop running the helper at login")
+    for command in (p_agent, p_remove):
+        command.add_argument("--expect-revision", help=argparse.SUPPRESS)
+    sub.add_parser("agent-status", help="inspect helper registration and next login (JSON)")
     p_password = sub.add_parser("password", help="change the password Dashboard Touch types")
     p_password.add_argument("--password", help=argparse.SUPPRESS)
     p_pairing = sub.add_parser("pairing", help="rotate the pairing key (needs a reflash)")
@@ -685,7 +656,7 @@ def main() -> None:
     if args.cmd is None:
         sys.exit(cmd_where(args))
     rc = {"setup": cmd_setup, "run": cmd_run, "enroll": cmd_enroll,
-          "doctor": cmd_doctor, "install-agent": cmd_install_agent,
+          "doctor": cmd_doctor, "agent-status": cmd_agent_status, "install-agent": cmd_install_agent,
           "uninstall-agent": cmd_uninstall_agent,
           "password": cmd_password, "pairing": cmd_pairing,
           "pins": cmd_pins}[args.cmd](args)
