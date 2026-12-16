@@ -1,12 +1,24 @@
 # Dashtouch for macOS
 
-The macOS 15+ accessory shows device, sensor, typing and enrolled-slot status. Settings can manage fingers through the Python helper and update the helper's stored Mac password directly in Keychain. The helper still owns the serial port, pairing, labels and login job.
+The macOS 15+ accessory shows device, sensor, typing and enrolled-slot status. Settings can manage fingers and login startup through the Python helper and update the helper's stored Mac password directly in Keychain. The helper still owns the serial port, pairing, labels and login job.
 
 The client re-reads the helper's published `~/.dashtouch/webui-url` before each check. Only a missing file falls back to `http://127.0.0.1:3274/`. Invalid links, redirects, timeouts and malformed responses fail the check. The card keeps the last successful readings and marks them stale if a later check fails.
 
 **“Chunk checks supported” is a firmware capability**, not evidence that a particular field has focus, that typing is permitted or that a login worked. An absent or false `gate` is shown as unconfirmed. See [typing limits](../docs/security.md).
 
 The app refreshes on launch, when opening the menu, every five seconds while the menu is visible, and on Refresh (⌘R) or Re-check in Integrations. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
+
+## General → Startup
+
+Choose **Check Status** to inspect `com.dashtouch.helper`. Opening the app or Settings, menu polling and ordinary Refresh do not run launch-service commands. Before the first inspection, the menu can show the helper’s file-presence hint. It cannot determine registration from a reachable HTTP endpoint: a manually started helper can respond too.
+
+- **Helper now** distinguishes a loaded and running job, a loaded job that isn't running, and an unloaded job. An inconclusive inspection stays unknown.
+- **Next login** reports whether the helper's managed LaunchAgent plist is installed. This is configuration, not a guarantee that macOS will allow startup. The two rows reflect the last explicit inspection. Check again after making changes elsewhere.
+- **Start helper at login** previews the effect before committing. Enabling may restart a loaded helper. Disabling unloads it and removes its verified login file. Cancel makes no change. A stale preview, unsafe file or uncertain inspection blocks the operation. After an attempt the app checks both states, even if the command failed. Repair and Unload are separate confirmed actions, never automatic retries.
+
+The installer preserves `DASHTOUCH_SERIAL_PORT` unless the CLI explicitly supplies another port. Disabling saves only that pin in the owner-only `~/.dashtouch/agent-port` file before removing the plist, so a later reinstall can restore it. If this fails, the helper keeps the original login file. A manually edited, foreign or redirected plist needs manual review before the app can manage it.
+
+**Open Dashtouch at login** is separate and off by default. The helper can run without a visible menu app. This unsigned build has no menu-app registration adapter. The signed phase can add an opt-in `SMAppService.mainApp` adapter behind the tested interface.
 
 ## Fingers
 
@@ -42,4 +54,4 @@ sh macos/check.sh bundle
 
 `audit` inventories source locations without printing source text, and rejects forbidden sinks in password-handling files and live adapters in tests. Review indirect flows separately. `all` runs the synthetic XCTest suite with fake HTTP, scripted command responses, controlled time and in-memory Keychain drivers. `bundle` builds a local unsigned `Dashtouch.app`, validates its metadata and executable, and runs the offscreen render tests. The script puts build products, test logs, isolated preferences and paired PNGs under `SCRATCH`. The image checks use SwiftUI content and hidden windows. They do not show the live status bar or interact with a running helper.
 
-The unsigned bundle is a build artefact. Signing, notarisation and installed launch checks belong to the distribution phase.
+The unsigned bundle is a local build artefact. Assembly requires the checkout's `.venv/bin/dashtouch` launcher and records its location and SHA-256 in the scratch bundle only. The app uses this fixed launcher for the three agent operations; it never chooses a program from a user plist or PATH. Rebuild if the checkout moves or the launcher changes. The digest covers the launcher, not all Python code. A portable, signed helper distribution, notarisation and installed launch checks belong to the distribution phase.

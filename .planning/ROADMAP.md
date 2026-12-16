@@ -10,7 +10,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 - [x] **Phase 2: Native App Skeleton and Tests** - Check device and sensor status from the menu and open Settings. [Verified offscreen](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 3: Password Storage** - Update only the confirmed board's Keychain item. [Verified with mocks](phases/03-password-storage/03-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 4: Finger Enrolment and Names** - Enrol, name and delete through the helper. [Verified with fakes](phases/04-finger-enrolment-and-names/04-VERIFICATION.md), 2026-12-15.
-- [ ] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration.
+- [x] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration. [Verified with fakes](phases/05-helper-at-login/05-VERIFICATION.md), 2026-12-16.
 - [ ] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation.
 
 ## Phase Details
@@ -87,10 +87,10 @@ Acceptance criteria describe future checks, not results. Follow [project constra
   2. Enabling and disabling survive simulated login and preserve any serial-port pin. Partial changes show the actual state and a recovery action.
   3. Passive paths use no launch services. Only a reviewed and confirmed change updates the job. Uninstall removes the managed plist safely.
   4. Menu-app startup is separate, off by default and unavailable for registration in the unsigned build.
-**Plans**: Two waves with fake-only verification.
+**Plans**: Two waves complete after [independent audit](phases/05-helper-at-login/05-PLAN-AUDIT.md).
 
-- [ ] [05-01](phases/05-helper-at-login/05-01-PLAN.md) — Helper status, safe removal, port preservation and simulated login.
-- [ ] [05-02](phases/05-helper-at-login/05-02-PLAN.md) — Native startup controls, preview and verification, menu row and unsigned evidence.
+- [x] [05-01](phases/05-helper-at-login/05-01-PLAN.md) — Helper status, safe removal, port preservation and simulated login.
+- [x] [05-02](phases/05-helper-at-login/05-02-PLAN.md) — Native startup controls, preview and verification, menu row and unsigned evidence.
 **UI hint**: yes
 
 ### Phase 6: Distribution
@@ -112,5 +112,5 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 2. Native App Skeleton and Tests | 2/2 | Complete, unsigned | 2026-12-15 |
 | 3. Password Storage | 2/2 | Complete, mock verified | 2026-12-15 |
 | 4. Finger Enrolment and Names | 2/2 | Complete, fake verified | 2026-12-15 |
-| 5. Helper at Login | 0/TBD | Not started | - |
+| 5. Helper at Login | 2/2 | Complete, fake verified | 2026-12-16 |
 | 6. Distribution | 0/TBD | Not started | - |

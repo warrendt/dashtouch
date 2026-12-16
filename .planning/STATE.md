@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: executing
+status: paused
 progress:
   total_phases: 6
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 10
-  completed_plans: 8
-  percent: 67
+  completed_plans: 10
+  percent: 83
 ---
 
 # Project State
@@ -16,20 +16,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 5, Login Autostart, approved for fake-only verification.
+**Current focus:** Phase 5 complete. Distribution awaits separate authorisation.
 
 ## Current Position
 
 Phase: 5 of 6 (Helper at Login)
-Plan: 0 of 2 complete in current phase
-Status: Reviewed the plans; implementation authorised with fake-only verification.
-Last activity: 2026-12-16 — Confirmed the gap between registration, running state and the next-login plist.
+Plan: 2 of 2 complete in current phase
+Status: Unsigned local build and fake-only verification complete.
+Last activity: 2026-12-16 — 89 XCTest cases, 346 pytest cases and 92 verified offscreen PNGs. Real agent listing and plist digest matched.
 
-Phase progress: [███████░░░] 4/6 (67%)
+Phase progress: [████████░░] 5/6 (83%)
 
 ## Performance Metrics
 
-Total plans completed: 8 across four phases.
+Total plans completed: 10 across five phases.
 
 ## Accumulated Context
 
@@ -46,10 +46,10 @@ Total plans completed: 8 across four phases.
 ### Blockers/Concerns
 
 - Secure input and process identity cannot guarantee the destination. The owner accepts this limitation and requested mid-typing checks.
-- The running helper must support `board_serial`. Real Keychain access permissions remain unverified. Phase 5 must distinguish registration from plist presence. Phase 6 remains blocked without permitted signing, notarisation and installation evidence.
+- Real login and Keychain permissions remain unverified. Distribution needs a portable helper locator, signed build, notarisation and isolated installation evidence.
 
 ## Session Continuity
 
 Last session: 2026-12-16
-Current position: Phase 5 planning.
-Resume file: .planning/phases/05-helper-at-login/05-CONTEXT.md
+Stopped at: Phase 5 verified, before Phase 6.
+Resume file: .planning/ROADMAP.md

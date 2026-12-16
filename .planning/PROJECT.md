@@ -21,7 +21,7 @@ Keep fingerprint unlock useful while reducing wrong-field entry. Require secure 
 - [x] Read-only menu, live status card, Settings shell and [isolated tests](phases/02-native-app-skeleton-and-tests/02-VERIFICATION.md).
 - [x] Confirmed direct Keychain update with [mock-only verification](phases/03-password-storage/03-VERIFICATION.md).
 - [x] Guided enrolment, naming and deletion with [fake-only verification](phases/04-finger-enrolment-and-names/04-VERIFICATION.md).
-- [ ] Reliable helper autostart.
+- [x] Helper autostart with [isolated launch-service and simulated login verification](phases/05-helper-at-login/05-VERIFICATION.md).
 - [ ] Developer ID signed and notarised distribution with verifiable release evidence.
 
 ### Out of Scope
@@ -43,6 +43,7 @@ For development and verification, use synthetic inputs, mock services and isolat
 | Native AppKit menu with SwiftUI card and panes | Shared spec §§3–4; native keyboard commands and one Settings window | Required |
 | Retain the helper as sole hardware and label owner | Avoid serial contention and racing its label normalisation/pruning | Required |
 | Resolve the actual board account before any write | The daemon now publishes its effective serial. Confirm the full account and recheck before dispatch. | Implemented, mock verified |
-| Treat registration separately from plist presence | The current uninstall path and status row can disagree | Open for login phase |
+| Treat registration separately from plist presence | Current runtime and next-login configuration can disagree | Implemented, fake verified |
+| Keep the menu app off at login by default | The helper can run on its own. Menu startup is a separate opt-in. | Real registration deferred until signed distribution |
 
-Last updated: 2026-12-15, Phase 4 verified.
+Last updated: 2026-12-16, Phase 5 verified.
