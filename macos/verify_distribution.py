@@ -20,11 +20,16 @@ def output(*command):
 
 def check_layout(bundle, identifier, executable, background):
     info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+    expected = plistlib.loads(Path('macos/Info.plist').read_bytes())
+    require(all(info.get(k) == expected[k] for k in ('CFBundleVersion', 'CFBundleShortVersionString')),
+            'wrong release version: ' + identifier)
     require(info['CFBundleIdentifier'] == identifier and info['CFBundleExecutable'] == executable
             and info['LSMinimumSystemVersion'] == '15.0' and info[background] is True,
             'incorrect bundle metadata: ' + identifier)
     main = bundle / 'Contents/MacOS' / executable
     require(main.is_file() and os.access(main, os.X_OK), 'missing executable: ' + identifier)
+    print('PASS', identifier, info['CFBundleShortVersionString'], 'build', info['CFBundleVersion'],
+          background, 'true, executable:', executable)
     return main
 
 
@@ -50,6 +55,8 @@ def inspect(root, mode):
     helper = app / 'Contents/Helpers/DashtouchHelper.app'
     require(not app.is_symlink() and not helper.is_symlink() and app.resolve() == app, 'bundle link')
     main = check_layout(app, 'com.dashtouch.menubar', 'Dashtouch', 'LSUIElement')
+    icon = (app / 'Contents/Resources/AppIcon.icns').read_bytes()
+    require(icon[:4] == b'icns' and icon == Path('macos/AppIcon.icns').read_bytes(), 'app icon')
     cli = check_layout(helper, 'com.dashtouch.helper', 'dashtouch', 'LSBackgroundOnly')
     resources = helper / 'Contents/Resources'
     for name in ['web/index.html', 'web/app.js', 'web/style.css', 'dashtouch_helper/launchd_template.plist']:
@@ -96,7 +103,8 @@ def inspect(root, mode):
         (root / 'audit' / (mode + '-code.json')).write_text(json.dumps(digests, indent=2))
     # Run only after layout and (on the final copy) signature verification.
     usage = subprocess.check_output([cli, '--help'], cwd=root / 'tmp', text=True, timeout=20)
-    require('self-check' in usage and 'install-agent' in usage and 'pairing' not in usage, 'CLI surface')
+    require('self-check' in usage and 'install-agent' in usage and 'switch-agent' in usage
+            and 'pairing' not in usage, 'CLI surface')
     checked = subprocess.check_output([cli, 'self-check'], cwd=root / 'tmp', text=True, timeout=20)
     require(checked.strip() == 'PASS', 'offline self-check')
     report.write_text(json.dumps(native, indent=2))

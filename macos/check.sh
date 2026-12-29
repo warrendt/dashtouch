@@ -67,15 +67,17 @@ bundle() {
     metadata CFBundlePackageType APPL
     metadata CFBundleName Dashtouch
     metadata CFBundleExecutable Dashtouch
+    metadata CFBundleIconFile AppIcon.icns
     metadata CFBundleIdentifier com.dashtouch.menubar
-    metadata CFBundleShortVersionString 0.1.0
-    metadata CFBundleVersion 1
+    metadata CFBundleShortVersionString 0.1.1
+    metadata CFBundleVersion 2
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 
     mkdir "$app/Contents/Helpers"
     ditto "$helper" "$app/Contents/Helpers/DashtouchHelper.app"
     cp ../LICENSE "$app/Contents/Resources/LICENSE"
+    cp AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
     echo 'Embedded the portable helper; no external launcher locator.'
 
     run_swift build -c release --product Dashtouch -Xlinker -no_adhoc_codesign
@@ -109,21 +111,22 @@ bundle() {
         for state in checking fresh refreshing disconnected ambiguous unknown fault reboot paused denied legacy unavailable stale; do
             set -- "$@" "status-$state-light.png" "status-$state-dark.png"
         done
-        for pane in general integrations advanced about; do
+        for pane in general device advanced about; do
             set -- "$@" "settings-$pane-light.png" "settings-$pane-dark.png"
         done
         for state in empty ready identity-blocked saving saved denied error long-board confirmation; do
             set -- "$@" "password-$state-light.png" "password-$state-dark.png"
         done
-        for state in empty named unnamed full count place lift second success failure timeout rename delete; do
+        for state in empty named unnamed full count place lift second success failure timeout rename delete identify-waiting identify-matched; do
             set -- "$@" "fingers-$state-light.png" "fingers-$state-dark.png"
         done
-        for state in on off loaded-only configured-only confirmation partial-failure menu; do
+        for state in on off loaded-only configured-only confirmation partial-failure menu checkout switched; do
             set -- "$@" "startup-$state-light.png" "startup-$state-dark.png"
         done
-        for state in unchecked off on approval unavailable confirmation; do
+        for state in unchecked off on approval unavailable missing confirmation; do
             set -- "$@" "app-login-$state-light.png" "app-login-$state-dark.png"
         done
+        set -- "$@" ring-light.png ring-dark.png support-light.png support-dark.png
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
             output_file "$out/renders/$image"
