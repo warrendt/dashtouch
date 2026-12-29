@@ -3,10 +3,58 @@ import XCTest
 @testable import DashtouchCore
 
 final class EvidenceTests: XCTestCase {
+    @MainActor func testCheckoutSwitchAppearances() async throws {
+        let agent = FakeAgent(.running, .on, pinned: true, owner: .checkout)
+        let startup = AutostartModel(service: agent, application: FakeMenuLogin())
+        let store = StatusStore(startup: startup, fetch: { Fixtures.snapshot() }, now: { Fixtures.time })
+        store.accept(FingerHarness.status([1, 2]))
+        startup.check()
+        await startup.work?.value
+        XCTAssertTrue(startup.canSwitch)
+        for name in ["checkout", "switched"] {
+            if name == "switched" {
+                startup.reviewSwitch()
+                XCTAssertNotNil(startup.preview)
+                startup.confirm()
+                await startup.work?.value
+                await store.request?.value
+                XCTAssertEqual(startup.result, .switched)
+                XCTAssertFalse(startup.canSwitch)
+            }
+            let view = SettingsContent(pane: .general, store: store, version: .current,
+                                       password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
+            try Offscreen.capture(view, name: "startup-\(name)", width: UI.settingsWidth,
+                                  height: SettingsPane.general.height)
+        }
+        XCTAssertEqual(agent.fileWrites, 1)
+    }
+
+    @MainActor func testNativeDeviceAndSupportAppearances() async throws {
+        let client = StatusClient(readLink: { nil }, transport: { _ in XCTFail(); throw CancellationError() })
+        let store = StatusStore(deviceClient: client, fetch: { throw CancellationError() }, now: { Fixtures.time })
+        var snapshot = FingerHarness.status([1, 2], labels: [1: "Right thumb", 2: "Left index"])
+        snapshot.originPort = 3274
+        snapshot.device = DeviceDetails(
+            settings: .init(idle_color: 3, idle_style: 2, press_enter: true, fp_swap: false),
+            fw: "0.1.0", health: [
+                .init(id: "device", label: "Device", state: "ok", detail: "Connected", fix: "help-not-connected"),
+                .init(id: "sensor", label: "Sensor", state: "ok", detail: "Responding", fix: "help-no-purple"),
+                .init(id: "password", label: "Password", state: "ok", detail: "In your Keychain", fix: "help-rotate"),
+                .init(id: "pairing", label: "Pairing", state: "ok", detail: "Key configured", fix: "help-pairing"),
+                .init(id: "autostart", label: "Autostart", state: "ok", detail: "Plist present", fix: "help-autostart")
+            ], diagnostics: true)
+        store.accept(snapshot)
+        for (pane, name) in [(SettingsPane.device, "ring"), (.advanced, "support")] {
+            let view = SettingsContent(pane: pane, store: store, version: .current,
+                                       password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
+            try Offscreen.capture(view, name: name, width: UI.settingsWidth, height: pane.height)
+        }
+    }
+
     @MainActor func testOptInMenuLoginAppearances() async throws {
         let general = SettingsPane.general
         for (suffix, state) in [("unchecked", AppLoginState.unchecked), ("off", .off), ("on", .on),
-                                ("approval", .approval), ("unavailable", .unavailable)] {
+                                ("approval", .approval), ("unavailable", .unavailable), ("missing", .notFound)] {
             let item = FakeMenuLogin()
             item.observed = state == .unchecked ? .off : state
             let startup = AutostartModel(service: FakeAgent(.running, .on), application: item)
@@ -180,7 +228,7 @@ final class EvidenceTests: XCTestCase {
 
     @MainActor func testPasswordAppearances() async throws {
         let store = StatusStore(fetch: { throw CancellationError() })
-        let version = AppVersion(version: "0.1.0", build: "1")
+        let version = AppVersion(version: "0.1.1", build: "2")
         let pane = SettingsPane.password
         func capture(_ model: PasswordModel, _ state: String) throws {
             let form = SettingsContent(pane: pane, store: store, version: version, password: model,
@@ -244,7 +292,7 @@ final class EvidenceTests: XCTestCase {
         store.refresh()
         await store.request?.value
         for pane in SettingsPane.allCases where pane != .password && pane != .fingers {
-            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.0", build: "1"),
+            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.1", build: "2"),
                                        password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
             try Offscreen.capture(view, name: "settings-\(pane.rawValue.lowercased())",
                                   width: UI.settingsWidth, height: pane.height)

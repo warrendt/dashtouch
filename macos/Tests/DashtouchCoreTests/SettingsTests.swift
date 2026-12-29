@@ -29,11 +29,11 @@ final class SettingsRouteTests: XCTestCase {
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         }
         try dispatch(.settings)
-        window.onSelect?(.integrations)
+        window.onSelect?(.device)
         try dispatch(.settings)
         try dispatch(.about)
         try dispatch(.settings)
-        XCTAssertEqual(window.events, ["activate", "create", "General", "activate", "Integrations",
+        XCTAssertEqual(window.events, ["activate", "create", "General", "activate", "Device",
                                        "activate", "About", "activate", "About"])
     }
 }
@@ -47,7 +47,7 @@ final class PaneTests: XCTestCase {
         let window = settings.window
         let tabs = try XCTUnwrap(window.contentViewController as? NSTabViewController)
         XCTAssertEqual(tabs.tabStyle, .toolbar)
-        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Integrations", "Password", "Fingers", "Advanced", "About"])
+        XCTAssertEqual(tabs.tabViewItems.map(\.label), ["General", "Device", "Password", "Fingers", "Advanced", "About"])
         XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertFalse(window.styleMask.contains(.miniaturizable))
         var selection: SettingsPane?
@@ -73,7 +73,7 @@ final class PaneTests: XCTestCase {
 
     @MainActor func testRecheckAndRefreshShareOneReading() async throws {
         let store = StatusStore(fetch: { Fixtures.snapshot(gate: false) }, now: { Fixtures.time })
-        let pane = SettingsContent(pane: .integrations, store: store, version: .current,
+        let pane = SettingsContent(pane: .device, store: store, version: .current,
                                    password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
         pane.store.refresh()
         let first = store.request

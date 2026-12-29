@@ -43,10 +43,20 @@ struct SettingsContent: View {
                                                 confirm: store.startup.confirm)
                         }
                     }
-            case .integrations: Form { integrations }
-            case .password: PasswordPane(model: password).disabled(fingers.work != nil || store.startup.applying)
-            case .fingers: FingersPane(model: fingers).disabled(password.saving || store.startup.applying)
-            case .advanced: Form { advanced }
+            case .device:
+                Form {
+                    DeviceControls(store: store)
+                        .disabled(password.saving || fingers.work != nil || store.startup.applying)
+                    integrations
+                }
+            case .password: PasswordPane(model: password).disabled(fingers.work != nil || store.startup.applying || store.deviceBusy)
+            case .fingers: FingersPane(model: fingers).disabled(password.saving || store.startup.applying || store.deviceBusy)
+            case .advanced:
+                Form {
+                    SupportView(store: store)
+                        .disabled(password.saving || fingers.work != nil || store.startup.applying)
+                    advanced
+                }
             case .about: Form { about }
             }
         }
@@ -64,14 +74,14 @@ struct SettingsContent: View {
 
     @ViewBuilder private var general: some View {
         StartupSection(model: store.startup, hint: store.loginHint)
-            .disabled(password.saving || fingers.work != nil)
+            .disabled(password.saving || fingers.work != nil || store.deviceBusy)
         Section {
             field("Device Status", "At launch and when the menu opens")
             field("While the Menu Is Open", "Every \(StatusStore.pollSeconds) seconds")
         } header: {
             Text("Refresh")
         } footer: {
-            SectionFooter("Automatic checks stop when you close the menu.")
+            SectionFooter("Device and Advanced also refresh while you view them.")
         }
         Section("Keyboard Shortcuts") {
             ForEach([MenuCommand.refresh, .settings, .quit], id: \.rawValue) { command in

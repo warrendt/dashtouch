@@ -3,7 +3,7 @@ import SwiftUI
 
 enum SettingsPane: String, CaseIterable {
     case general = "General"
-    case integrations = "Integrations"
+    case device = "Device"
     case password = "Password"
     case fingers = "Fingers"
     case advanced = "Advanced"
@@ -12,7 +12,7 @@ enum SettingsPane: String, CaseIterable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .integrations: "puzzlepiece.extension"
+        case .device: "lightbulb"
         case .password: "lock.fill"
         case .fingers: "touchid"
         case .advanced: "slider.horizontal.3"
@@ -23,10 +23,10 @@ enum SettingsPane: String, CaseIterable {
     var height: CGFloat {
         switch self {
         case .general: UI.maxHeight
-        case .integrations: UI.minHeight + UI.xxxl + UI.xl
+        case .device: UI.maxHeight
         case .password: UI.passwordHeight
         case .fingers: UI.fingersHeight
-        case .advanced: UI.minHeight + UI.xxxl
+        case .advanced: UI.maxHeight
         case .about: UI.minHeight
         }
     }
@@ -68,12 +68,15 @@ enum SettingsPane: String, CaseIterable {
     private let password: PasswordModel
     private let fingers: FingersModel
     private let startup: AutostartModel
+    private let store: StatusStore
+    private var updates: Task<Void, Never>?
     var onSelect: ((SettingsPane) -> Void)?
 
     init(store: StatusStore, version: AppVersion, password: PasswordModel, fingers: FingersModel) {
         self.password = password
         self.fingers = fingers
         self.startup = store.startup
+        self.store = store
         let tabs = ToolbarTabs()
         self.tabs = tabs
         tabs.tabStyle = .toolbar
@@ -107,6 +110,16 @@ enum SettingsPane: String, CaseIterable {
     }
 
     private func apply(_ pane: SettingsPane) {
+        updates?.cancel()
+        if pane == .device || pane == .advanced {
+            updates = Task { [weak store] in
+                while !Task.isCancelled, let store {
+                    if !store.deviceBusy && !store.startup.applying { store.refresh() }
+                    do { try await Task.sleep(for: .milliseconds(pane == .device ? 750 : 3000)) }
+                    catch { return }
+                }
+            }
+        }
         if pane != .general { startup.dismiss() }
         if pane == .password { password.activate() } else { endPasswordEditing() }
         if pane == .fingers { fingers.activate() } else if fingers.active { fingers.deactivate() }
@@ -125,6 +138,8 @@ enum SettingsPane: String, CaseIterable {
     }
 
     func windowWillClose(_ notification: Notification) {
+        updates?.cancel()
+        updates = nil
         startup.dismiss()
         endPasswordEditing()
         fingers.deactivate()

@@ -6,15 +6,15 @@ The client re-reads the helper's published `~/.dashtouch/webui-url` before each 
 
 **“Chunk checks supported” is a firmware capability**, not evidence that a particular field has focus, that typing is permitted or that a login worked. An absent or false `gate` is shown as unconfirmed. See [typing limits](../docs/security.md).
 
-The app refreshes on launch, when opening the menu, every five seconds while the menu is visible, and on Refresh (⌘R) or Re-check in Integrations. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
+The app refreshes on launch, when opening the menu, every five seconds while the menu is visible, and on Refresh (⌘R). Device and Advanced refresh while selected. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
 
 ## Installing or updating on Apple Silicon
 
 Verify the supplied SHA-256, extract the ZIP and place the whole `Dashtouch.app` in a stable location such as `/Applications` before enabling startup. The nested `Contents/Helpers/DashtouchHelper.app` includes the Python runtime, dependencies and web assets. No checkout or separate Python installation is required. Leave the nested app in place.
 
-If a development helper is installed, first ensure you have independent login access. Note any port pin and stop any manually run instance. Use the matching checkout's `.venv/bin/dashtouch uninstall-agent` to remove its own job and preserve the pin before enabling the bundled job. Do not run competing helpers. The installed helper intentionally refuses to replace a different installation's job. Existing pairing, finger labels and the board-specific Keychain account stay in place. New-board provisioning and firmware tools are development-only.
+If a development helper is installed, choose **General → Check Status → Switch to the built-in helper**. Review and confirm once. The signed helper checks the current job against the development template and reviewed revision. It unloads the old job, preserves the serial-port pin and installs its own direct background executable. Check for **Loaded and running** and **On at login**. If verification fails, recheck the current state before retrying. A foreign or modified job requires manual review. Pairing stays in the existing Keychain. A new board needs its own pairing build and upload from a development checkout on the intended Mac; the app does not include Arduino tools.
 
-Launch the installed app and choose **General → Check Status → Start helper at login**. Review and verify the job. For an offline diagnostic, run the nested `Contents/Helpers/DashtouchHelper.app/Contents/MacOS/dashtouch` executable with `self-check`. The host verifies the code signatures, expected identifiers and matching Developer ID team before issuing any of the three helper startup commands.
+On a clean installation choose **General → Check Status → Start helper at login**. Review and verify the job. For an offline diagnostic, run the nested `Contents/Helpers/DashtouchHelper.app/Contents/MacOS/dashtouch` executable with `self-check`. The host verifies the code signatures, expected identifiers and matching Developer ID team before issuing helper startup commands.
 
 For an update, verify the new archive first. Disable helper startup using the previous installation, quit, replace the entire app at the same path, then reopen and re-enable the helper. Verify the port pin and both status readings. Do not move or remove an app with its job still enabled: the plist uses the absolute executable path.
 
@@ -34,6 +34,7 @@ The installer preserves `DASHTOUCH_SERIAL_PORT` unless the CLI explicitly suppli
 
 **Settings → Fingers** lists the sensor’s occupied slots. A slot without a label appears as **Unnamed**. The menu shows the count, never names. Refresh if the helper has not reported an index or capacity yet.
 
+- **Identify…** requires the updated helper. Confirm, wait for the touch prompt and touch once. A verified match highlights the slot and name without sending a password. The app stops prompting after 25 seconds; the helper expires the session at 30 seconds. Normal typing can resume when the session ends. This differs from the naming pause, which prevents scans entirely.
 - **Enrol Finger…** shows the lowest free slot for confirmation. Place a finger, lift it, then place the same finger again. The app waits for a matching completion event and checks a later index before offering to name the new finger. Cancelling stops monitoring, not a command the board has already received. If you cancel or time out, refresh before trying again.
 - **Name… / Rename…** asks to pause matching. The editor is available only after the helper reports a pause. Review the new name and slot, then save. Names are local to the helper; they are not written directly by the app. The existing helper may include names in its activity history.
 - **Delete…** is irreversible. Cancel is the default. The helper removes the name before the sensor replies, so a failed deletion can leave an unnamed fingerprint. The app waits for matching confirmation and an updated index without the slot.
@@ -41,6 +42,12 @@ The installer preserves `DASHTOUCH_SERIAL_PORT` unless the CLI explicitly suppli
 Only a confirmed operation starts a token-bearing session. It uses the existing local helper, keeps the token in memory and never automatically retries a command. The app checks the board serial when available. The helper has no atomic reservation, operation ID or pause ownership ID. Use one client at a time and don't switch boards mid-operation.
 
 The app checks the pause while editing and requests renewal every 25 seconds. Saving, cancelling, losing app focus, leaving the pane, closing Settings and quitting all end the edit. An orderly quit waits up to eight seconds for pending work and cleanup. If the helper is unreachable or the board changes, the app cannot guarantee immediate resume. Re-check the status. Board firmware auto-resumes 90 seconds after the last successful pause refresh. See [the existing protocol](../docs/protocol.md#pause).
+
+## Device and Advanced
+
+**Device** shows the ring, its status colours and firmware settings. Choose Off or one of seven idle colours, then Steady or Breathing. There is no separate brightness setting. Review changes to automatic Return and confirm each change. The app checks for the new value after sending it. Change the sensor pin orientation only to match the wiring; power-cycle afterwards.
+
+**Advanced** provides Checkup, firmware version, troubleshooting, recent activity and an explicit upstream update check. Test Board checks USB communication and firmware test vectors; it cannot verify a pairing key. A stored local key alone is not proof of a match. Identify uses the existing authenticated match protocol. The app displays recognised activity only and stops requesting events when the sheet closes.
 
 ## Password settings
 

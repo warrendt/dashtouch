@@ -5,6 +5,8 @@ import Observation
 final class StatusStore {
     static let pollSeconds = 5
     let startup: AutostartModel
+    let deviceClient: StatusClient?
+    var deviceBusy = false
     private(set) var snapshot: StatusSnapshot?
     private(set) var lastSuccess: Date?
     private(set) var isRefreshing = false
@@ -21,10 +23,12 @@ final class StatusStore {
     // Shared reads can revoke a destination but never grant write authority.
     @ObservationIgnored var onIdentity: ((BoardIdentity) -> Void)?
 
-    init(startup: AutostartModel = AutostartModel(), fetch: @escaping @Sendable () async throws -> StatusSnapshot,
+    init(startup: AutostartModel = AutostartModel(), deviceClient: StatusClient? = nil,
+         fetch: @escaping @Sendable () async throws -> StatusSnapshot,
          now: @escaping @MainActor () -> Date = { Date() },
          wait: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.startup = startup
+        self.deviceClient = deviceClient
         self.fetch = fetch
         self.now = now
         self.wait = wait

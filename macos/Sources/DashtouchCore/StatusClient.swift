@@ -30,6 +30,7 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     var identityProblem: BoardProblem?
     var fingers: FingerInventory?
     var originPort: Int?
+    var device = DeviceDetails()
     // The helper's health row is based on file existence, not registration.
     var loginPlistPresent: Bool?
 
@@ -90,6 +91,7 @@ extension StatusSnapshot {
             }
         }
         fingers = try? FingerInventory(from: decoder)
+        device = try DeviceDetails(from: decoder)
         if fields.contains(.boardSerial), try !fields.decodeNil(forKey: .boardSerial) {
             let serial = try? fields.decode(String.self, forKey: .boardSerial)
             boardSerial = serial.flatMap(BoardAccount.init)
@@ -110,12 +112,15 @@ struct StatusClient: Sendable {
     static func decode(_ data: Data) throws -> StatusSnapshot {
         var status = try JSONDecoder().decode(StatusSnapshot.self, from: data)
         let conflicts = try conflictingKeys(data)
+        if !conflicts.isDisjoint(with: ["settings", "diagnostics", "health", "fw", "last_update_check"]) {
+            status.device = DeviceDetails()
+        }
         if !conflicts.isDisjoint(with: ["board_serial", "connected", "port_problem"]) {
             status.boardSerial = nil
             status.identityProblem = .ambiguous
         }
         if status.identityProblem == .ambiguous || !conflicts.isDisjoint(with:
-            ["slots_used", "slots", "cap", "event_seq", "enroll_stage", "paused"]) {
+            ["slots_used", "slots", "cap", "event_seq", "enroll_stage", "paused", "identify"]) {
             status.fingers = nil
         }
         return status
@@ -230,7 +235,7 @@ struct StatusClient: Sendable {
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        config.timeoutIntervalForResource = 2
+        config.timeoutIntervalForResource = request.timeoutInterval
         let session = URLSession(configuration: config, delegate: StatusDelegate(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (body, response) = try await session.data(for: request)

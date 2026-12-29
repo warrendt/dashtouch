@@ -1,0 +1,70 @@
+import SwiftUI
+
+enum HelpTopic: String, CaseIterable, Identifiable {
+    case overview, yellow, disconnected = "not-connected", sensor = "no-purple"
+    case rotate, pairing, autostart, updates
+
+    var id: String { rawValue }
+
+    init(fix: String) {
+        let anchor = fix.hasPrefix("#") ? String(fix.dropFirst()) : fix
+        let name = anchor.hasPrefix("help-") ? String(anchor.dropFirst(5)) : anchor
+        self = Self(rawValue: name) ?? .overview
+    }
+
+    var title: String {
+        switch self {
+        case .overview: "Troubleshooting"
+        case .yellow: "Yellow after a touch"
+        case .disconnected: "Board not connected"
+        case .sensor: "No purple light or sensor response"
+        case .rotate: "Change a password or pairing key"
+        case .pairing: "Check pairing"
+        case .autostart: "Start the helper at login"
+        case .updates: "How update checks work"
+        }
+    }
+
+    var guidance: String {
+        switch self {
+        case .overview:
+            "Choose a symptom below. After making a change, close this guide and click Recheck in Advanced."
+        case .yellow:
+            "If yellow isn’t your idle colour, the board may have recognised a finger without getting a usable reply. In General, check that the helper is running. Review Password and Pairing in Checkup. The warning clears after a successful touch."
+        case .disconnected:
+            "Connect just the intended board. Reseat both ends of the USB cable. Try a data cable and a different port directly on your Mac, without a hub. A charge-only cable can power the ring without connecting the board."
+        case .sensor:
+            "Check the idle colour in Device first. If the sensor isn’t answering, unplug the board and check all six wires, especially the white touch power wire. Verify the data wire orientation. After changing pin orientation, disconnect power and reconnect before rechecking."
+        case .rotate:
+            "If a password was exposed, change it immediately in macOS System Settings. Then update the saved copy in Dashtouch → Password. This doesn’t change fingerprints or pairing.\n\nPairing key rotation is separate. Use the project’s pairing setup only when ready to reflash the intended board with the new key. Changing just the Mac’s key stops pairing."
+        case .pairing:
+            "A local key doesn’t prove the board has the same key. Rejected signatures can mean the wrong board is connected or setup stopped before flashing. Verify the board and complete pairing setup on both sides. Test Board uses public test vectors and can’t confirm pairing."
+        case .autostart:
+            "In General → Startup, click Check Status. Check the helper now and at next login separately. Enable helper startup there if needed. Opening the menu app at login is a separate setting."
+        case .updates:
+            "Check for Updates asks the helper to fetch the project’s version file from GitHub and compare versions locally. GitHub sees the network request, not your password or fingerprints. Review security updates promptly. Nothing installs automatically."
+        }
+    }
+}
+
+struct HelpView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var topic: HelpTopic
+
+    init(topic: HelpTopic) { _topic = State(initialValue: topic) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Troubleshooting").font(.title2.bold())
+            Picker("Topic", selection: $topic) {
+                ForEach(HelpTopic.allCases) { Text($0.title).tag($0) }
+            }
+            Text(topic.guidance).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 450)
+    }
+}

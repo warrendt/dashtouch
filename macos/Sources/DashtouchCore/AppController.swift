@@ -27,7 +27,7 @@ import Observation
         let client = StatusClient.live()
         store = StatusStore(startup: AutostartModel(service: HelperAutostartService.live(),
                                                    application: MainAppLoginService.live()),
-                            fetch: { try await client.fetch() })
+                             deviceClient: client, fetch: { try await client.fetch() })
         fingers = FingersModel(store: store, begin: { try await client.beginFingerSession(port: $0) })
         password = PasswordModel(resolve: { await client.resolve(expected: $0) }, writer: KeychainWriter.live(),
                                  refresh: { [store] in store.refresh() })
