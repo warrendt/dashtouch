@@ -2,10 +2,10 @@
 gsd_state_version: '1.0'
 status: completed
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 13
-  completed_plans: 13
+  total_phases: 7
+  completed_phases: 7
+  total_plans: 19
+  completed_plans: 19
   percent: 100
 ---
 
@@ -16,20 +16,20 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** Reduce wrong-field risk while retaining fingerprint unlock.
-**Current focus:** Phase 6 complete. Local release handoff; no publication.
+**Current focus:** Phase 7 installed. Owner testing and helper switch; no publication.
 
 ## Current Position
 
-Phase: 6 of 6 (Distribution)
-Plan: 3 of 3 complete in current phase
-Status: Signed, notarised, stapled and verified from the final archive.
-Last activity: 2026-12-16 — 93 Swift cases, 363 helper cases, 104 offscreen renders; 46 arm64 components signed and verified.
+Phase: 7 of 7 (Installed app fixes)
+Plan: 6 of 6 complete in current phase
+Status: 0.1.1 signed, notarised, stapled and installed from the final archive.
+Last activity: 2026-12-29 — 123 Swift cases, 409 helper cases, 118 offscreen renders, four icon previews and 46 arm64 components signed and verified.
 
-Phase progress: [██████████] 6/6 (100%)
+Phase progress: [██████████] 7/7 (100%)
 
 ## Performance Metrics
 
-Total plans completed: 13 across six phases.
+Total plans completed: 19 across seven phases.
 
 ## Accumulated Context
 
@@ -41,7 +41,7 @@ Total plans completed: 13 across six phases.
 
 ### Pending Todos
 
-- Interactive installation, login and hardware checks belong to the owner.
+- The owner opens the installed build, switches to the built-in helper and checks login, Identify and ring behaviour.
 
 ### Blockers/Concerns
 
@@ -50,6 +50,6 @@ Total plans completed: 13 across six phases.
 
 ## Session Continuity
 
-Last session: 2026-12-16
-Stopped at: Phase 6 complete, no release publication or service changes.
-Resume file: .planning/phases/06-distribution/06-VERIFICATION.md
+Last session: 2026-12-29
+Stopped at: Phase 7 installed, no release publication or helper migration.
+Resume file: .planning/phases/07-installed-app-fixes/07-VERIFICATION.md

@@ -12,6 +12,7 @@ The [owner decision](phases/01-safety-gate/01-CONTEXT.md) keeps fingerprint unlo
 - [x] **Phase 4: Finger Enrolment and Names** - Enrol, name and delete through the helper. [Verified with fakes](phases/04-finger-enrolment-and-names/04-VERIFICATION.md), 2026-12-15.
 - [x] **Phase 5: Helper at Login** - Control startup and distinguish it from current registration. [Verified with fakes](phases/05-helper-at-login/05-VERIFICATION.md), 2026-12-16.
 - [x] **Phase 6: Distribution** - Verify the signed, notarised app and its installation in isolation. [Verified from the final ZIP](phases/06-distribution/06-VERIFICATION.md), 2026-12-16.
+- [x] **Phase 7: Installed app fixes** - Switch the checkout helper, identify fingers without typing, restore device controls and install 0.1.1. [Offline verification and owner checks](phases/07-installed-app-fixes/07-VERIFICATION.md).
 
 ## Phase Details
 
@@ -107,6 +108,16 @@ Acceptance criteria describe future checks, not results. Follow [project constra
 - [x] [06-02](phases/06-distribution/06-02-PLAN.md) — Verify the embedded helper and implement opt-in app login.
 - [x] [06-03](phases/06-distribution/06-03-PLAN.md) — Assemble, sign, notarise, staple and assess the archive.
 
+### Phase 7: Installed app fixes
+**Goal**: Warren can inspect and switch the running helper, identify a finger safely and manage the sensor from the signed menu app.
+**Depends on**: Phase 6
+**Requirements**: START-07, IDENTIFY-07, DEVICE-07, DIST-07
+**Success Criteria**:
+  1. Distinguish checkout, bundled and foreign jobs. A single confirmation switches a recognised job, preserves its pin and verifies ownership and startup. Keep the menu and bundled helper out of the Dock.
+  2. A fresh authenticated match identifies a slot without password output. Cancellation, timeouts and old helpers fail safely.
+  3. Native ring controls, device settings, diagnostics, help, updates and activity use the existing loopback service. Document actual hardware limits.
+  4. Isolated suites and paired appearance captures pass before signing, notarisation, stapling, installation and offline verification. Leave migration, opening the new app and hardware validation to Warren.
+
 ## Progress
 
 Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same Settings shell.
@@ -119,3 +130,4 @@ Planned order: 1 → 2 → 3 → 4 → 5 → 6. Phases 3–5 each use the same S
 | 4. Finger Enrolment and Names | 2/2 | Complete, fake verified | 2026-12-15 |
 | 5. Helper at Login | 2/2 | Complete, fake verified | 2026-12-16 |
 | 6. Distribution | 3/3 | Complete, local ZIP verified | 2026-12-16 |
+| 7. Installed app fixes | 6/6 | Installed, owner interaction pending | 2026-12-29 |
