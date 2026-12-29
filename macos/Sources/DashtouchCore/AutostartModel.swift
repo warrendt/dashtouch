@@ -3,7 +3,7 @@ import Observation
 
 // Menu-app registration is deliberately separate from the Python helper.
 enum AppLoginState: Equatable {
-    case unchecked, off, on, approval, unavailable
+    case unchecked, off, on, approval, unavailable, untrusted, notFound, unexpected
 }
 
 @MainActor protocol MainAppLoginItem: AnyObject {
@@ -24,6 +24,7 @@ enum StartupChange: Equatable {
 
     var title: String {
         switch self {
+        case .helper(_, let state) where state.owner == .checkout: "Switch to the built-in helper?"
         case .helper(false, let state) where state.nextLogin == .off: "Unload the helper?"
         case .helper(true, let state) where state.nextLogin == .on: "Repair helper startup?"
         case .helper(true, _): "Start the helper at login?"
@@ -35,6 +36,7 @@ enum StartupChange: Equatable {
 
     var action: String {
         switch self {
+        case .helper(_, let state) where state.owner == .checkout: "Switch"
         case .helper(true, let state) where state.nextLogin == .on: "Repair"
         case .helper(false, let state) where state.nextLogin == .off: "Unload"
         default: enabling ? "Enable" : "Turn Off"
@@ -43,6 +45,8 @@ enum StartupChange: Equatable {
 
     var impact: String {
         switch self {
+        case .helper(_, let state) where state.owner == .checkout:
+            return "Restart the helper now and use the built-in helper at login. Fingerprint unlock will pause briefly. Your Keychain items and any pinned serial port will be kept."
         case .helper(let enable, let state):
             let now = state.runtime == .unloaded ? "Start the helper now" : "Restart the helper now"
             let stop = state.nextLogin == .on ? "Stop the helper if loaded and remove its login file." :
@@ -56,10 +60,13 @@ enum StartupChange: Equatable {
 }
 
 enum StartupResult: Equatable {
+    case switched, switchFailed
     case enabled, disabled, changed, unavailable, partial, unverified, appChanged, appFailed, appApproval
 
     var message: String {
         switch self {
+        case .switched: "Built-in helper running. Startup is on."
+        case .switchFailed: "Couldn’t verify the switch. Check Status and review the helper and login settings before making another change."
         case .enabled: "Helper running. Startup is on."
         case .disabled: "Helper unloaded. Startup is off."
         case .changed: "Startup changed since review. Check the new status before trying again."
@@ -72,7 +79,7 @@ enum StartupResult: Equatable {
         }
     }
 
-    var success: Bool { self == .enabled || self == .disabled || self == .appChanged }
+    var success: Bool { self == .enabled || self == .disabled || self == .appChanged || self == .switched }
 }
 
 @MainActor @Observable final class AutostartModel {
@@ -92,12 +99,16 @@ enum StartupResult: Equatable {
     init(service: (any AutostartService)? = nil, application: (any MainAppLoginItem)? = nil) {
         self.service = service
         self.application = application
-        if application == nil { appState = .unavailable }
     }
 
     var busy: Bool { checking || applying }
     var appEnabled: Bool { appState == .on }
     var appAvailable: Bool { application != nil && (appState == .on || appState == .off) }
+    var canRegister: Bool { application != nil && appState == .notFound }
+
+    private func allowsApplicationChange(enable: Bool) -> Bool {
+        (appAvailable && enable != appEnabled) || (enable && canRegister)
+    }
     var runtimeReading: Reading {
         let value: (String, Condition) = switch snapshot?.runtime {
         case .running: ("Loaded and running", .good)
@@ -114,7 +125,7 @@ enum StartupResult: Equatable {
         case .on: ("On at login", .good)
         case .off: ("Off at login", .neutral)
         case .unknown: ("Unknown", .warning)
-        case nil where result == .unavailable || result == .unverified: ("Unknown", .warning)
+        case nil where result == .unavailable || result == .unverified || result == .switchFailed: ("Unknown", .warning)
         case nil where hint == true: ("Plist present", .neutral)
         case nil where hint == false: ("No plist", .neutral)
         case nil: ("Not checked", .neutral)
@@ -140,10 +151,12 @@ enum StartupResult: Equatable {
         default: return StartupResult.partial.message
         }
     }
-    var canChange: Bool {
+    private var ready: Bool {
         guard let snapshot, !busy, preview == nil else { return false }
         return snapshot.runtime != .unknown && snapshot.nextLogin != .unknown
     }
+    var canChange: Bool { ready && (snapshot?.owner == .bundled || snapshot?.owner == HelperOwner.none) }
+    var canSwitch: Bool { ready && snapshot?.owner == .checkout }
 
     // Called by the explicit button only. Passive HTTP health is not a job inspection.
     func check() {
@@ -155,7 +168,7 @@ enum StartupResult: Equatable {
         work = Task {
             snapshot = try? await service.inspect()
             checking = false
-            if !canChange { result = .unavailable }
+            if snapshot == nil { result = .unavailable }
         }
     }
 
@@ -164,8 +177,13 @@ enum StartupResult: Equatable {
         preview = .helper(enable: enable, reviewed: snapshot)
     }
 
+    func reviewSwitch() {
+        guard canSwitch, let snapshot else { return }
+        preview = .helper(enable: true, reviewed: snapshot)
+    }
+
     func reviewApplication(enable: Bool) {
-        guard !busy, preview == nil, appAvailable, enable != appEnabled else { return }
+        guard !busy, preview == nil, allowsApplicationChange(enable: enable) else { return }
         preview = .application(enable: enable)
     }
 
@@ -194,20 +212,28 @@ enum StartupResult: Equatable {
                     return
                 }
                 // Once dispatched, always reconcile both facts, even on failure.
-                let accepted = (try? await service.apply(enabled: enable, revision: reviewed.revision)) == true
+                let switching = reviewed.owner == .checkout
+                let accepted: Bool
+                if switching { accepted = (try? await service.switchAgent(revision: reviewed.revision)) == true }
+                else { accepted = (try? await service.apply(enabled: enable, revision: reviewed.revision)) == true }
                 snapshot = try? await service.inspect()
                 afterChange()
+                if switching {
+                    result = accepted && snapshot?.owner == .bundled && snapshot?.runtime == .running &&
+                        snapshot?.nextLogin == .on && snapshot?.pinned == reviewed.pinned ? .switched : .switchFailed
+                    return
+                }
                 guard let observed = snapshot, observed.runtime != .unknown, observed.nextLogin != .unknown else {
                     result = .unverified
                     return
                 }
-                let complete = observed.runtime == (enable ? .running : .unloaded) &&
+                let complete = observed.owner == (enable ? .bundled : .none) && observed.runtime == (enable ? .running : .unloaded) &&
                     observed.nextLogin == (enable ? .on : .off) && observed.pinned == reviewed.pinned
                 result = accepted && complete ? (enable ? .enabled : .disabled) : .partial
             case .application(let enable):
                 guard let application else { return }
                 let current = application.status()
-                guard current == appState, appAvailable, enable != appEnabled else {
+                guard current == appState, allowsApplicationChange(enable: enable) else {
                     appState = current
                     result = .changed
                     return

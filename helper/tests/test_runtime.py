@@ -1,5 +1,6 @@
 """Only packaged resources, synthetic paths and in-memory CLI probes."""
 from pathlib import Path
+import plistlib
 import sys
 
 import pytest
@@ -60,6 +61,14 @@ def test_relocated_offline(frozen, tmp_path, monkeypatch, capsys):
     before = list(tmp_path.rglob('*'))
     assert command(monkeypatch, capsys, 'self-check') == (0, 'PASS\n', '')
     assert list(tmp_path.rglob('*')) == before
+
+
+def test_background_job_runs_the_embedded_executable_directly(frozen, tmp_path):
+    job = plistlib.loads(runtime.render_job('/legacy/Python.app/Contents/MacOS/Python', '/legacy',
+                                          tmp_path, 'DASHTOUCH_SERIAL_PORT', None).encode())
+    assert job['ProgramArguments'] == [str(frozen.parent / 'MacOS/dashtouch'), 'run']
+    assert job['WorkingDirectory'] == str(frozen.parent / 'MacOS')
+    assert job['KeepAlive'] is True and job['RunAtLoad'] is True
 
 
 @pytest.mark.parametrize('missing', ['web/index.html', 'web/style.css', 'web/app.js',

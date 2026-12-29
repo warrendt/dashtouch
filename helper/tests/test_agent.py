@@ -57,6 +57,8 @@ class Service:
                 f'Could not find service "{LABEL}" in domain for user gui: {os.getuid()}')
         else:
             body = self.body if self.body is not None else f'\tstate = {self.state}'
+            if self.body is None and cli.runtime.frozen() and cli.PLIST_PATH.is_file():
+                body += identity()
             return subprocess.CompletedProcess(cmd, 0, f'{self.target} = {{\n{body}\n}}\n', '')
         return subprocess.CompletedProcess(cmd, 0, '', '')
 
@@ -93,7 +95,10 @@ def decode(capsys):
     captured = capsys.readouterr()
     assert not captured.err
     data = json.loads(captured.out)
-    assert set(data) == {'runtime', 'next_login', 'pinned', 'revision'}
+    fields = {'runtime', 'next_login', 'pinned', 'revision'}
+    if cli.runtime.frozen():
+        fields.add('owner')
+    assert set(data) == fields
     assert type(data['pinned']) is bool
     assert re.fullmatch('[a-f0-9]{64}', data['revision'])
     return data
@@ -192,6 +197,136 @@ def retained():
 
 def configured_port():
     return plistlib.loads(cli.PLIST_PATH.read_bytes())['EnvironmentVariables'].get(KEY)
+
+
+def identity():
+    job = plistlib.loads(cli.PLIST_PATH.read_bytes())
+    argv = job['ProgramArguments']
+    args = '\n'.join('\t\t' + arg for arg in argv)
+    return (f'\n\tpath = {cli.PLIST_PATH}\n\tprogram = {argv[0]}'
+            f'\n\targuments = {{\n{args}\n\t}}\n\tworking directory = {job["WorkingDirectory"]}')
+
+
+@pytest.fixture
+def checkout(service, request, monkeypatch):
+    python = cli.REPO / '.venv/bin/python3.15'
+    python.parent.mkdir(parents=True)
+    python.symlink_to('python3')
+    monkeypatch.setattr(sys, 'executable', str(python))
+    managed()
+    service.state = 'running'
+    return request.getfixturevalue('bundle')
+
+
+def test_checkout_status(checkout, service, tmp_path, monkeypatch, capsys):
+    before = snapshot(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['dashtouch', 'agent-status'])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+    report = decode(capsys)
+    assert report == dict(owner='checkout', runtime='running', next_login='on',
+                          pinned=True, revision=report['revision'])
+    assert change('install') != 0 and change('uninstall') != 0
+    assert snapshot(tmp_path) == before and set(service.calls) == {'print'}
+
+
+@pytest.mark.parametrize('field', ['path', 'program', 'arguments', 'working directory'])
+def test_loaded_mismatch(checkout, service, capsys, field):
+    service.body = '\tstate = running' + identity().replace(field + ' =', 'other =')
+    report = status(capsys)
+    assert (report['owner'], report['runtime'], report['next_login']) == ('foreign', 'running', 'unknown')
+
+
+def switch(monkeypatch, *args):
+    monkeypatch.setattr(sys, 'argv', ['dashtouch', 'switch-agent', *args])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    return result.value.code
+
+
+@pytest.mark.parametrize('state,pin', [('running', PORT), ('waiting', None), ('absent', PORT)])
+def test_switch_once(checkout, service, monkeypatch, capsys, state, pin):
+    service.state = state
+    if not pin:
+        job = plistlib.loads(cli.PLIST_PATH.read_bytes())
+        del job['EnvironmentVariables'][KEY]
+        cli.PLIST_PATH.write_bytes(plistlib.dumps(job))
+    revision = status(capsys)['revision']
+    assert switch(monkeypatch, '--expect-revision', revision) == 0
+    assert PORT not in capsys.readouterr().out
+    report = status(capsys)
+    assert (report['owner'], report['runtime'], report['next_login']) == ('bundled', 'running', 'on')
+    assert configured_port() == pin and retained().exists() == bool(pin)
+    assert plistlib.loads(cli.PLIST_PATH.read_bytes())['ProgramArguments'] == [str(checkout), 'run']
+    assert switch(monkeypatch, '--expect-revision', report['revision']) == 1
+    assert service.calls.count('bootout') == int(state != 'absent')
+    assert service.calls.count('bootstrap') == 1
+
+
+@pytest.mark.parametrize('args', [[], ['--expect-revision', 'bad'],
+                                  ['--expect-revision', 'a'*64, '--port', PORT]])
+def test_switch_arguments(checkout, service, monkeypatch, capsys, args):
+    assert switch(monkeypatch, *args) == 2
+    assert PORT not in capsys.readouterr().err and not service.calls
+
+
+@pytest.mark.parametrize('failure', ['stale', 'unknown', 'foreign', 'extra', 'unsafe',
+                                     'bootout', 'still_loaded', 'replacement', 'bootstrap'])
+def test_switch_stops(checkout, service, monkeypatch, capsys, failure):
+    path = cli.PLIST_PATH
+    revision = status(capsys)['revision']
+    if failure == 'stale':
+        path.write_bytes(path.read_bytes())
+    elif failure == 'unknown':
+        service.state = 'denied'
+    elif failure == 'foreign':
+        service.body = '\tstate = running' + identity().replace('-m', '-c')
+    elif failure == 'extra':
+        path.write_bytes(plistlib.dumps(dict(plistlib.loads(path.read_bytes()), Other=True)))
+    elif failure == 'unsafe':
+        path.chmod(0o666)
+    elif failure == 'still_loaded':
+        service.after_bootout = 'running'
+    elif failure == 'replacement':
+        service.on_bootout = lambda: managed('/dev/cu.other')
+    else:
+        service.failure = failure
+    if failure != 'stale':
+        revision = status(capsys)['revision']
+    assert switch(monkeypatch, '--expect-revision', revision) == 1
+    assert service.calls.count('bootout') == int(failure in ('bootout', 'still_loaded', 'replacement', 'bootstrap'))
+    assert service.calls.count('bootstrap') == int(failure == 'bootstrap')
+    assert configured_port() == ('/dev/cu.other' if failure == 'replacement' else PORT)
+    assert retained().exists() == (failure == 'bootstrap')
+
+
+def test_switch_waits_without_rebootstrapping(checkout, service, monkeypatch, capsys):
+    revision = status(capsys)['revision']
+    service.after_bootstrap = 'waiting'
+    def delayed(cmd, **kw):
+        result = service.run(cmd, **kw)
+        if cmd[1] == 'print' and service.state == 'waiting':
+            service.state = 'running'
+        return result
+    monkeypatch.setattr(cli.subprocess, 'run', delayed)
+    assert switch(monkeypatch, '--expect-revision', revision) == 0
+    assert service.calls.count('bootstrap') == 1
+
+
+def test_switch_detects_changed_pin_after_bootstrap(checkout, service, monkeypatch, capsys):
+    revision = status(capsys)['revision']
+
+    def drift(cmd, **kw):
+        result = service.run(cmd, **kw)
+        if cmd[1] == 'bootstrap':
+            managed('/dev/cu.other')
+        return result
+
+    monkeypatch.setattr(cli.subprocess, 'run', drift)
+    assert switch(monkeypatch, '--expect-revision', revision) == 1
+    assert service.calls.count('bootstrap') == 1 and retained().read_text() == PORT
+    assert 'partially changed' in capsys.readouterr().out
 
 
 @pytest.fixture

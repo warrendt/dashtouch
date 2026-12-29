@@ -29,11 +29,7 @@ struct HelperTrust: Sendable {
         Self(host: Bundle.main.bundleURL, node: readNode, validate: validateCode)
     }
 
-    static func verifiedHostTeam() throws -> String {
-        try bundled().hostTeam()
-    }
-
-    private func hostTeam() throws -> String {
+    func verifiedHostTeam() throws -> String {
         guard host.isFileURL, host.pathExtension == "app" else { throw Failure.untrusted }
         try check(host)
         let main = host.appendingPathComponent("Contents/MacOS/Dashtouch", isDirectory: false)
@@ -42,7 +38,7 @@ struct HelperTrust: Sendable {
     }
 
     func resolve() throws -> URL {
-        let expectedTeam = try hostTeam()
+        let expectedTeam = try verifiedHostTeam()
         var bundle = host
         for component in ["Contents", "Helpers", "DashtouchHelper.app"] {
             bundle.appendPathComponent(component, isDirectory: true)

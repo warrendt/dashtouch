@@ -4,7 +4,17 @@ import sys
 import tempfile
 from unittest import mock
 
+import pytest
+
 from dashtouch_helper import cli
+
+
+def test_checkout_cli_does_not_expose_switch(monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['dashtouch', 'switch-agent', '--expect-revision', 'a' * 64])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 2
+    assert 'invalid choice' in capsys.readouterr().err
 
 
 def test_write_secrets_renders_key_bytes(tmp_path):

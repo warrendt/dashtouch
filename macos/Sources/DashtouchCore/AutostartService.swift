@@ -3,15 +3,17 @@ import Foundation
 
 enum HelperRuntime: String, Decodable, Sendable { case running, loaded, unloaded, unknown }
 enum NextLogin: String, Decodable, Sendable { case on, off, unknown }
+enum HelperOwner: String, Decodable, Sendable { case bundled, checkout, foreign, none }
 
 struct StartupSnapshot: Equatable, Sendable, Decodable {
     let runtime: HelperRuntime
     let nextLogin: NextLogin
     let pinned: Bool
     let revision: String
+    let owner: HelperOwner
 
     enum CodingKeys: String, CodingKey {
-        case runtime, nextLogin = "next_login", pinned, revision
+        case runtime, nextLogin = "next_login", pinned, revision, owner
     }
 }
 
@@ -22,6 +24,7 @@ extension StartupSnapshot {
         nextLogin = try fields.decode(NextLogin.self, forKey: .nextLogin)
         pinned = try fields.decode(Bool.self, forKey: .pinned)
         revision = try fields.decode(String.self, forKey: .revision)
+        owner = try fields.decode(HelperOwner.self, forKey: .owner)
         guard isDigest(revision) else { throw BridgeError.unavailable }
     }
 }
@@ -29,6 +32,7 @@ extension StartupSnapshot {
 protocol AutostartService: Sendable {
     func inspect() async throws -> StartupSnapshot
     func apply(enabled: Bool, revision: String) async throws -> Bool
+    func switchAgent(revision: String) async throws -> Bool
 }
 
 private enum BridgeError: Error { case unavailable }
@@ -56,10 +60,12 @@ private func decodeFlat<T: Decodable>(_ type: T.Type, from data: Data, fields: I
 enum HelperInvocation: Sendable {
     case status
     case change(enabled: Bool, revision: String)
+    case switchAgent(revision: String)
 
     var arguments: [String] {
         switch self {
         case .status: ["agent-status"]
+        case .switchAgent(let revision): ["switch-agent", "--expect-revision", revision]
         case let .change(enabled, revision):
             [enabled ? "install-agent" : "uninstall-agent", "--expect-revision", revision]
         }
@@ -93,14 +99,23 @@ struct HelperAutostartService: AutostartService {
         do {
             let result = try await invoke(.status)
             guard result.success, result.output.count <= Self.outputLimit else { throw BridgeError.unavailable }
-            return try decodeFlat(StartupSnapshot.self, from: result.output, fields: 4)
+            return try decodeFlat(StartupSnapshot.self, from: result.output, fields: 5)
         } catch { throw BridgeError.unavailable }
     }
 
     func apply(enabled: Bool, revision: String) async throws -> Bool {
         guard isDigest(revision) else { throw BridgeError.unavailable }
+        return try await submit(.change(enabled: enabled, revision: revision))
+    }
+
+    func switchAgent(revision: String) async throws -> Bool {
+        guard isDigest(revision) else { throw BridgeError.unavailable }
+        return try await submit(.switchAgent(revision: revision))
+    }
+
+    private func submit(_ operation: HelperInvocation) async throws -> Bool {
         do {
-            let result = try await invoke(.change(enabled: enabled, revision: revision))
+            let result = try await invoke(operation)
             guard result.output.count <= Self.outputLimit else { throw BridgeError.unavailable }
             return result.success
         } catch { throw BridgeError.unavailable }

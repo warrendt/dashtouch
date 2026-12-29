@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import secrets as pysecrets
 import shutil
 import subprocess
@@ -604,10 +605,11 @@ def cmd_agent_status(args) -> int:
     return 0
 
 
-def _change_agent(args, enable: bool) -> int:
+def _change_agent(args, enable: bool, *, switch: bool = False) -> int:
     manager = _login_agent()
     try:
-        manager.change(enable, getattr(args, 'expect_revision', None), getattr(args, 'port', None))
+        manager.change(enable, getattr(args, 'expect_revision', None), getattr(args, 'port', None),
+                       switch=switch)
     except (agent.AgentError, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(str(exc) if isinstance(exc, agent.AgentError) else "Unable to finish the startup change.")
         observed = manager.inspect().public()
@@ -623,6 +625,10 @@ def cmd_install_agent(args) -> int:
 
 def cmd_uninstall_agent(args) -> int:
     return _change_agent(args, False)
+
+
+def cmd_switch_agent(args) -> int:
+    return _change_agent(args, True, switch=True)
 
 
 def cmd_self_check(args) -> int:
@@ -666,6 +672,9 @@ def main() -> None:
     for command in (p_agent, p_remove):
         command.add_argument("--expect-revision", help=argparse.SUPPRESS)
     sub.add_parser("agent-status", help="inspect helper registration and next login (JSON)")
+    if runtime.frozen():
+        switch = sub.add_parser('switch-agent', allow_abbrev=False, help='replace a reviewed checkout helper')
+        switch.add_argument('--expect-revision', required=True)
     p_password = sub.add_parser("password", help="change the password Dashboard Touch types")
     p_password.add_argument("--password", help=argparse.SUPPRESS)
     p_pins = sub.add_parser("pins", help="check or change the sensor's TX/RX pin orientation")
@@ -674,11 +683,13 @@ def main() -> None:
     p_pins.add_argument("--normal", action="store_true",
                         help="use the default (silkscreen) pin orientation")
     args = p.parse_args()
+    if args.cmd == 'switch-agent' and (args.serial is not None or not re.fullmatch(r'[a-f0-9]{64}', args.expect_revision)):
+        p.error('Invalid switch arguments.')
     if args.cmd is None:
         sys.exit(cmd_where(args))
     rc = {"setup": cmd_setup, "run": cmd_run, "enroll": cmd_enroll,
           "doctor": cmd_doctor, "agent-status": cmd_agent_status, "install-agent": cmd_install_agent,
-          "uninstall-agent": cmd_uninstall_agent,
+          "uninstall-agent": cmd_uninstall_agent, "switch-agent": cmd_switch_agent,
           "password": cmd_password, "pairing": cmd_pairing,
           "self-check": cmd_self_check, "pins": cmd_pins}[args.cmd](args)
     sys.exit(rc)

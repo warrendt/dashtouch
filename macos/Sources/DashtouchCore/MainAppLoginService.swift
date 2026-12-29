@@ -1,13 +1,36 @@
 import ServiceManagement
 
-/// Only the verified app's composition root can supply the real login item.
-/// Reading it is deferred to an explicit status check or confirmation.
+/// Never cache a launch-time rejection or reuse a previous successful check.
+@MainActor final class VerifiedLoginItem: MainAppLoginItem {
+    private let item: any MainAppLoginItem
+    private let trust: HelperTrust
+
+    init(item: any MainAppLoginItem, trust: HelperTrust) {
+        self.item = item
+        self.trust = trust
+    }
+
+    func status() -> AppLoginState {
+        guard (try? trust.verifiedHostTeam()) != nil else { return .untrusted }
+        return item.status()
+    }
+
+    func register() throws {
+        _ = try trust.verifiedHostTeam()
+        try item.register()
+    }
+
+    func unregister() throws {
+        _ = try trust.verifiedHostTeam()
+        try item.unregister()
+    }
+}
+
 @MainActor final class MainAppLoginService: MainAppLoginItem {
     private init() {}
 
-    static func live() -> MainAppLoginService? {
-        guard (try? HelperTrust.verifiedHostTeam()) != nil else { return nil }
-        return MainAppLoginService()
+    static func live() -> VerifiedLoginItem {
+        VerifiedLoginItem(item: MainAppLoginService(), trust: .bundled())
     }
 
     private var item: SMAppService { SMAppService.mainApp }
@@ -17,8 +40,8 @@ import ServiceManagement
         case .enabled: .on
         case .notRegistered: .off
         case .requiresApproval: .approval
-        case .notFound: .unavailable
-        @unknown default: .unavailable
+        case .notFound: .notFound
+        @unknown default: .unexpected
         }
     }
 

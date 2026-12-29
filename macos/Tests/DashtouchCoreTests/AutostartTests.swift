@@ -3,16 +3,16 @@ import XCTest
 @testable import DashtouchCore
 
 @MainActor final class FakeAgent: AutostartService {
-    enum Call: Equatable { case inspect, enable, disable }
+    enum Call: Equatable { case inspect, enable, disable, switchAgent }
     private(set) var calls: [Call] = []
     private(set) var fileWrites = 0
     var state: StartupSnapshot
     var onInspect: (() async throws -> Void)?
     var onApply: ((Bool) async throws -> Bool)?
 
-    init(_ runtime: HelperRuntime, _ next: NextLogin, pinned: Bool = false) {
+    init(_ runtime: HelperRuntime, _ next: NextLogin, pinned: Bool = false, owner: HelperOwner = .bundled) {
         state = StartupSnapshot(runtime: runtime, nextLogin: next, pinned: pinned,
-                                revision: String(repeating: "a", count: 64))
+                                revision: String(repeating: "a", count: 64), owner: owner)
     }
 
     func inspect() async throws -> StartupSnapshot {
@@ -27,13 +27,23 @@ import XCTest
         fileWrites += 1
         if let onApply { return try await onApply(enabled) }
         state = StartupSnapshot(runtime: enabled ? .running : .unloaded, nextLogin: enabled ? .on : .off,
-                                pinned: state.pinned, revision: String(repeating: "b", count: 64))
+                                pinned: state.pinned, revision: String(repeating: "b", count: 64),
+                                owner: enabled ? .bundled : .none)
+        return true
+    }
+
+    func switchAgent(revision: String) async throws -> Bool {
+        XCTAssertEqual(revision, state.revision)
+        calls.append(.switchAgent)
+        fileWrites += 1
+        if let onApply { return try await onApply(true) }
+        state = FakeAgent(.running, .on, pinned: state.pinned).state
         return true
     }
 
     func simulateLogin() {
         state = StartupSnapshot(runtime: state.nextLogin == .on ? .running : .unloaded,
-                                nextLogin: state.nextLogin, pinned: state.pinned, revision: state.revision)
+                                nextLogin: state.nextLogin, pinned: state.pinned, revision: state.revision, owner: state.owner)
     }
 }
 
@@ -54,6 +64,65 @@ import XCTest
 }
 
 @MainActor final class AutostartTests: XCTestCase {
+    func testCheckoutSwitchRequiresConfirmationAndReconcilesOnce() async {
+        for scenario in ["success", "cancel", "stale", "throw", "rejected", "owner", "pin", "loaded", "off", "unknown"] {
+            let agent = FakeAgent(.running, .on, pinned: true, owner: .checkout)
+            let model = AutostartModel(service: agent)
+            model.check()
+            await model.work?.value
+            XCTAssertFalse(model.canChange)
+            model.review(enable: false)
+            XCTAssertNil(model.preview)
+            model.reviewSwitch()
+            XCTAssertTrue(model.preview?.impact.contains("Keychain") == true)
+            if scenario == "cancel" { model.dismiss() }
+            if scenario == "stale" {
+                agent.state = StartupSnapshot(runtime: .running, nextLogin: .on, pinned: true,
+                                              revision: String(repeating: "c", count: 64), owner: .checkout)
+            }
+            if scenario != "success" {
+                agent.onApply = { [unowned agent] _ in
+                    agent.state = FakeAgent(scenario == "loaded" ? .loaded : .running,
+                                            scenario == "off" ? .off : (scenario == "unknown" ? .unknown : .on),
+                                            pinned: scenario != "pin", owner: scenario == "owner" ? .checkout : .bundled).state
+                    if scenario == "throw" { throw CancellationError() }
+                    return scenario != "rejected"
+                }
+            }
+            model.confirm()
+            model.confirm()
+            await model.work?.value
+            if scenario == "cancel" { XCTAssertEqual(agent.calls, [.inspect]); continue }
+            if scenario == "stale" {
+                XCTAssertEqual(model.result, .changed)
+                XCTAssertEqual(agent.calls, [.inspect, .inspect]); continue
+            }
+            XCTAssertEqual(agent.calls, [.inspect, .inspect, .switchAgent, .inspect])
+            XCTAssertEqual(model.snapshot, agent.state)
+            XCTAssertEqual(model.result, scenario == "success" ? .switched : .switchFailed, scenario)
+            if scenario == "success" {
+                XCTAssertEqual(model.runtimeReading.value, "Loaded and running")
+                XCTAssertEqual(model.loginReading(hint: nil).value, "On at login")
+                XCTAssertTrue(model.canChange)
+            }
+        }
+    }
+
+    func testForeignAndUncertainJobsCannotChange() async {
+        for agent in [FakeAgent(.running, .on, owner: .foreign), FakeAgent(.running, .unknown, owner: .checkout),
+                      FakeAgent(.unknown, .on, owner: .checkout)] {
+            let model = AutostartModel(service: agent)
+            model.check()
+            await model.work?.value
+            model.reviewSwitch()
+            model.review(enable: false)
+            model.confirm()
+            await model.work?.value
+            XCTAssertEqual(agent.calls, [.inspect])
+            XCTAssertNil(model.repair)
+        }
+    }
+
     func testMenuFifthRowIsAPresenceHintUntilExplicitInspection() async throws {
         let service = FakeAgent(.loaded, .off)
         let model = AutostartModel(service: service)
@@ -242,6 +311,9 @@ import XCTest
 
     func testMainAppOptInIsIndependentAndUnavailableWithoutAnAdapter() async {
         let disabled = AutostartModel()
+        XCTAssertEqual(disabled.appState, .unchecked)
+        disabled.check()
+        XCTAssertEqual(disabled.appState, .unavailable)
         disabled.reviewApplication(enable: true)
         disabled.confirm()
         XCTAssertNil(disabled.preview)
@@ -303,7 +375,7 @@ import XCTest
         XCTAssertEqual(model.appState, .approval)
         XCTAssertFalse(model.appEnabled)
         XCTAssertEqual(model.result, .appApproval)
-        for state in [AppLoginState.approval, .unavailable] {
+        for state in [AppLoginState.approval, .unavailable, .unexpected, .untrusted] {
             login.observed = state
             model.check()
             await model.work?.value
@@ -312,5 +384,33 @@ import XCTest
             XCTAssertFalse(model.appAvailable)
         }
         XCTAssertEqual(login.mutations, 1)
+    }
+
+    func testMissingLoginItemIsNotOffAndRegistrationRequiresVerifiedReadback() async {
+        let item = FakeMenuLogin()
+        item.observed = .notFound
+        let model = AutostartModel(application: item)
+        model.check()
+        XCTAssertEqual(model.appState, .notFound)
+        XCTAssertFalse(model.appAvailable)
+        model.reviewApplication(enable: false)
+        XCTAssertNil(model.preview)
+        model.reviewApplication(enable: true)
+        model.dismiss()
+        model.confirm()
+        XCTAssertEqual(item.mutations, 0)
+        item.failure = true
+        model.reviewApplication(enable: true)
+        model.confirm()
+        await model.work?.value
+        XCTAssertEqual(model.appState, .notFound)
+        XCTAssertEqual(model.result, .appFailed)
+        XCTAssertEqual(item.mutations, 1)
+        model.reviewApplication(enable: true)
+        item.observed = .off
+        model.confirm()
+        await model.work?.value
+        XCTAssertEqual(model.result, .changed)
+        XCTAssertEqual(item.mutations, 1)
     }
 }

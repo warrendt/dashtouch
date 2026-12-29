@@ -15,7 +15,7 @@ final class AutostartServiceTests: XCTestCase {
     private let token = String(repeating: "ab01", count: 16)
 
     private var payload: String {
-        #"{"runtime":"loaded","next_login":"off","pinned":true,"revision":"\#(token)"}"#
+        #"{"runtime":"loaded","next_login":"off","pinned":true,"revision":"\#(token)","owner":"bundled"}"#
     }
 
     func testInertConstructionAndFixedOperations() async throws {
@@ -27,15 +27,19 @@ final class AutostartServiceTests: XCTestCase {
         }
         let initial = await recorder.calls
         XCTAssertTrue(initial.isEmpty)
-        let snapshot = try await service.inspect()
-        XCTAssertEqual(snapshot, StartupSnapshot(runtime: .loaded, nextLogin: .off, pinned: true, revision: token))
+        let observed = try? await service.inspect()
+        let snapshot = try XCTUnwrap(observed, "Expected a verified five-field status")
+        XCTAssertEqual(snapshot, StartupSnapshot(runtime: .loaded, nextLogin: .off, pinned: true, revision: token, owner: .bundled))
         for enabled in [true, false] {
             let success = try await service.apply(enabled: enabled, revision: snapshot.revision)
             XCTAssertTrue(success)
         }
+        let switched = try await service.switchAgent(revision: token)
+        XCTAssertTrue(switched)
         let calls = await recorder.calls
         XCTAssertEqual(calls, [["agent-status"], ["install-agent", "--expect-revision", token],
-                               ["uninstall-agent", "--expect-revision", token]])
+                               ["uninstall-agent", "--expect-revision", token],
+                               ["switch-agent", "--expect-revision", token]])
     }
 
     func testInvalidRevisionNeverDispatched() async {
@@ -49,6 +53,10 @@ final class AutostartServiceTests: XCTestCase {
                 _ = try await service.apply(enabled: false, revision: bad)
                 XCTFail("Invalid revision accepted")
             } catch {}
+            do {
+                _ = try await service.switchAgent(revision: bad)
+                XCTFail("Invalid switch revision accepted")
+            } catch {}
         }
         let calls = await recorder.calls
         XCTAssertTrue(calls.isEmpty)
@@ -56,6 +64,9 @@ final class AutostartServiceTests: XCTestCase {
 
     func testStrictResponseAndTransportFailures() async throws {
         for invalid in [payload.replacingOccurrences(of: "loaded", with: "idle"),
+                        payload.replacingOccurrences(of: "bundled", with: "local"),
+                        payload.replacingOccurrences(of: ",\"owner\":\"bundled\"", with: ""),
+                        "{\"owner\":\"checkout\"," + payload.dropFirst(),
                         payload.replacingOccurrences(of: "off", with: "yes"),
                         payload.replacingOccurrences(of: "true", with: "1"),
                         payload.replacingOccurrences(of: token, with: token.uppercased()),
@@ -90,7 +101,7 @@ final class AutostartServiceTests: XCTestCase {
             XCTAssertEqual(snapshot.revision, token)
             fixture.fault.withLock { $0 = .otherTeam }
             do {
-                _ = try await service.apply(enabled: true, revision: snapshot.revision)
+                _ = try await service.switchAgent(revision: snapshot.revision)
                 XCTFail("Replaced helper accepted")
             } catch {}
             XCTAssertEqual(fixture.events.withLock { $0 }, [
@@ -117,6 +128,40 @@ final class AutostartServiceTests: XCTestCase {
             XCTAssertTrue(fixture.events.withLock { $0.allSatisfy { $0.hasSuffix(".app") } }, "\(fault)")
         }
     }
+
+    func testInstalledLoginIsLazyIndependentAndRevalidatesBeforeMutation() async throws {
+        let fixture = TrustFixture(root: "/Applications/Dashtouch.app")
+        let item = FakeMenuLogin()
+        fixture.fault.withLock { $0 = .unsignedHost }
+        let login = VerifiedLoginItem(item: item, trust: fixture.trust)
+        let model = AutostartModel(service: fixture.service(output: Data(payload.utf8)), application: login)
+        XCTAssertTrue(fixture.events.withLock { $0.isEmpty })
+        XCTAssertEqual(item.operations, 0)
+        fixture.fault.withLock { $0 = .missing } // Only the nested helper is missing.
+        for state in [AppLoginState.on, .off, .approval, .unexpected, .notFound] {
+            item.observed = state
+            model.check()
+            await model.work?.value
+            XCTAssertEqual(model.appState, state)
+            XCTAssertNil(model.snapshot)
+            XCTAssertEqual(model.appAvailable, state == .on || state == .off)
+        }
+        XCTAssertEqual(item.mutations, 0)
+        model.reviewApplication(enable: true)
+        XCTAssertNotNil(model.preview)
+        model.confirm()
+        await model.work?.value
+        XCTAssertEqual(model.result, .appChanged)
+        XCTAssertEqual(item.mutations, 1)
+        for fault in [TrustFixture.Fault.unsignedHost, .wrongHost, .emptyTeam, .substitutedHost, .foreignOwner,
+                      .hostLink, .hostWritable, .hostSetID, .hostNonExecutable] {
+            fixture.fault.withLock { $0 = fault }
+            XCTAssertEqual(login.status(), .untrusted, "\(fault)")
+            XCTAssertThrowsError(try login.register())
+            XCTAssertThrowsError(try login.unregister())
+        }
+        XCTAssertEqual(item.mutations, 1)
+    }
 }
 
 private final class TrustFixture: Sendable {
@@ -124,6 +169,7 @@ private final class TrustFixture: Sendable {
         case missing, linkedDirectory, linkedExecutable, writable, foreignOwner, nonExecutable, setID
         case unsignedHost, adHocHelper, invalidSignature, wrongHost, wrongHelper, emptyTeam, otherTeam
         case substitutedHost, substitutedMain
+        case hostLink, hostWritable, hostSetID, hostNonExecutable
     }
 
     let root: String
@@ -134,12 +180,18 @@ private final class TrustFixture: Sendable {
 
     init(root: String) { self.root = root }
 
-    func service(output: Data) -> HelperAutostartService {
-        let trust = HelperTrust(host: URL(fileURLWithPath: root, isDirectory: true), node: { [self] url in
+    var trust: HelperTrust {
+        HelperTrust(host: URL(fileURLWithPath: root, isDirectory: true), node: { [self] url in
             let problem = fault.withLock { $0 }
             let file = url.path == executable || url.path == root + "/Contents/MacOS/Dashtouch"
             if url.path == executable && problem == .missing { throw Fault.missing }
             var mode: mode_t = file ? 0o100755 : 0o40755
+            if url.path == root && problem == .hostWritable { mode |= 0o020 }
+            if url.path == root + "/Contents/MacOS/Dashtouch" {
+                if problem == .hostLink { mode = 0o120755 }
+                if problem == .hostSetID { mode |= 0o4000 }
+                if problem == .hostNonExecutable { return .init(mode: mode, trustedOwner: true, executable: false) }
+            }
             if problem == .linkedDirectory && url.path == root + "/Contents/Helpers" { mode = 0o120777 }
             if url.path == executable && problem == .linkedExecutable { mode = 0o120755 }
             if url.path == executable && problem == .setID { mode |= 0o4000 }
@@ -162,7 +214,10 @@ private final class TrustFixture: Sendable {
             return .init(identifier: wrong ? "other" : id, team: team,
                          main: URL(fileURLWithPath: substituted ? main + ".other" : main, isDirectory: false))
         })
-        return HelperAutostartService(trust: trust) { [self] url, operation in
+    }
+
+    func service(output: Data) -> HelperAutostartService {
+        HelperAutostartService(trust: trust) { [self] url, operation in
             events.withLock { $0.append(url.path + " " + operation.arguments.joined(separator: " ")) }
             return (true, output)
         }
