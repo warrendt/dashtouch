@@ -2,10 +2,11 @@ import Foundation
 import Observation
 
 enum FingerIntent: Equatable {
-    case enrol(Int), name(FingerSlot), delete(FingerSlot)
+    case identify, enrol(Int), name(FingerSlot), delete(FingerSlot)
 
-    var slot: Int {
+    var slot: Int? {
         switch self {
+        case .identify: nil
         case .enrol(let id): id
         case .name(let row), .delete(let row): row.id
         }
@@ -13,6 +14,7 @@ enum FingerIntent: Equatable {
 
     func stillValid(in index: FingerInventory) -> Bool {
         switch self {
+        case .identify: index.identify == .idle && !index.slots.isEmpty
         case .enrol(let id): index.freeSlot == id
         case .name(let row), .delete(let row): index.slots.contains(row)
         }
@@ -20,12 +22,13 @@ enum FingerIntent: Equatable {
 }
 
 enum FingerResult: Error, Equatable {
+    case matched(FingerSlot), noMatch, expired
     case enrolled, deleted, renamed, cancelled, failure, timeout, disconnected, uncertain, changed
     case pauseFailed, pauseLost, releaseUnknown
 }
 
 enum FingerPhase: Equatable {
-    case idle, review, starting, place, lift, second, verifying
+    case idle, review, starting, waiting, place, lift, second, verifying
     case editing, reviewName, saving, finishing, result(FingerResult)
 }
 
@@ -40,9 +43,22 @@ enum FingerPhase: Equatable {
     private(set) var intent: FingerIntent?
     private(set) var phase: FingerPhase = .idle
     private var reviewed: StatusSnapshot?
+    private var match: (slot: FingerSlot, origin: BoardIdentity, port: Int?)?
+    var matchedSlot: FingerSlot? {
+        guard let match, let snapshot = store.snapshot, snapshot.identity == match.origin,
+              snapshot.originPort == match.port, index?.slots.contains(match.slot) == true else { return nil }
+        return match.slot
+    }
+    var matchMessage: String? {
+        matchedSlot.map { "Matched slot \($0.id): \($0.label ?? "Unnamed")" }
+    }
+    var identifyGuidance: String? {
+        index?.identify == .unsupported ? "To use Identify, choose General → Check Status and switch to the built-in helper." : nil
+    }
     private var abandoned = false
     private(set) var stopping = false
     private(set) var releaseUnconfirmed = false
+    private(set) var identifyCleanupUnconfirmed = false
     private var name = ""
     private(set) var changedBoard = false
     var draft: String {
@@ -55,6 +71,7 @@ enum FingerPhase: Equatable {
         guard work != nil else { return nil }
         if phase == .finishing { return "Finishing…" }
         switch intent {
+        case .identify: return "Identifying a finger…"
         case .enrol: return "Enrolling a finger…"
         case .delete: return "Deleting a finger…"
         case .name: return phase == .saving ? "Saving the name…" : "Editing a name…"
@@ -105,7 +122,7 @@ enum FingerPhase: Equatable {
     var canManage: Bool {
         guard active, work == nil, phase == .idle, let snapshot = store.snapshot,
               let index, index.sequence != nil, snapshot.originPort != nil else { return false }
-        return Self.ready(snapshot) && !snapshot.paused && !Self.enrolling(index.stage)
+        return Self.ready(snapshot) && !snapshot.paused && !Self.enrolling(index.stage) && !index.identify.busy
     }
 
     private static func ready(_ snapshot: StatusSnapshot) -> Bool {
@@ -127,6 +144,7 @@ enum FingerPhase: Equatable {
     }
 
     func deactivate() {
+        match = nil
         active = false
         dismiss()
     }
@@ -137,11 +155,13 @@ enum FingerPhase: Equatable {
     }
 
     func resignActive() {
+        if intent == .identify { dismiss() }
         if case .name = intent { dismiss() }
     }
 
     func review(_ target: FingerIntent) {
         guard canManage, let index, target.stillValid(in: index) else { return }
+        match = nil
         abandoned = false
         intent = target
         reviewed = store.snapshot
@@ -178,7 +198,7 @@ enum FingerPhase: Equatable {
                 let current = try await read(session)
                 guard !current.paused, let inventory = current.fingers, let sequence = inventory.sequence,
                       let original = reviewed.fingers?.sequence, sequence >= original,
-                      !Self.enrolling(inventory.stage), intent.stillValid(in: inventory) else {
+                      !Self.enrolling(inventory.stage), !inventory.identify.busy, intent.stillValid(in: inventory) else {
                     throw FingerResult.changed
                 }
                 result = try await run(intent, session: session, baseline: inventory)
@@ -190,6 +210,10 @@ enum FingerPhase: Equatable {
 
     private func finish(_ result: FingerResult) {
         work = nil
+        if case .matched(let row) = result, active, !abandoned, !stopping, let reviewed {
+            match = (row, reviewed.identity, reviewed.originPort)
+            abandoned = true // Reveal the highlighted row rather than covering it with a sheet.
+        }
         reviewed = nil
         name = ""
         if active && !abandoned { phase = .result(releaseUnconfirmed ? .releaseUnknown : stopping ? .cancelled : result) }
@@ -235,6 +259,8 @@ enum FingerPhase: Equatable {
         guard var sequence = baseline.sequence else { throw FingerResult.uncertain }
         let enrolling: Bool
         switch target {
+        case .identify:
+            return await identify(session, sequence: sequence)
         case .name(let slot):
             let lease = PauseLease(session: session, owner: self, slot: slot)
             let outcome: FingerResult
@@ -253,6 +279,7 @@ enum FingerPhase: Equatable {
             try await session.send(.delete(row.id))
         }
 
+        guard let slot = target.slot else { throw FingerResult.changed }
         let deadline = now().advanced(by: .seconds(enrolling ? 45 : 10))
         var acknowledged = false
         while now() < deadline {
@@ -266,7 +293,7 @@ enum FingerPhase: Equatable {
             // event_seq. Always require a GET *after* the matching result.
             if acknowledged {
                 if next > sequence && inventory.stage != .idle { throw FingerResult.uncertain }
-                let occupied = inventory.slots.contains { $0.id == target.slot }
+                let occupied = inventory.slots.contains { $0.id == slot }
                 if occupied == enrolling { return enrolling ? .enrolled : .deleted }
             }
             guard next > sequence else { continue }
@@ -276,12 +303,61 @@ enum FingerPhase: Equatable {
             case (true, .lift): phase = .lift
             case (true, .second): phase = .second
             case (true, .failed): throw FingerResult.failure
-            case (false, .deleteFailed(target.slot)): throw FingerResult.failure
-            case (true, .enrolled(target.slot)), (false, .deleted(target.slot)):
+            case (false, .deleteFailed(slot)): throw FingerResult.failure
+            case (true, .enrolled(slot)), (false, .deleted(slot)):
                 acknowledged = true
                 phase = .verifying
             case (_, .idle): break
             default: throw FingerResult.uncertain
+            }
+        }
+        return .timeout
+    }
+
+    private func identify(_ session: any FingerSession, sequence: Int) async -> FingerResult {
+        identifyCleanupUnconfirmed = false
+        let id = UUID()
+        let deadline = now().advanced(by: .seconds(25))
+        // A status request can straddle the deadline. Withdraw the prompt even
+        // while the pinned request drains, without racing a second cancel.
+        let expiry = Task {
+            do { try await Task.sleep(for: .seconds(25)) } catch { return }
+            if phase == .waiting { phase = .finishing }
+        }
+        let result: FingerResult
+        do {
+            try await session.send(.identify(.start, id))
+            result = try await pollIdentify(session, id: id, sequence: sequence, deadline: deadline)
+        } catch let reason as FingerResult { result = reason }
+        catch { result = .uncertain }
+        expiry.cancel()
+        phase = .finishing
+        // Even an ambiguous start may have reached the helper. Only ever
+        // release our own ID, on this same session, after start has returned.
+        do { try await session.send(.identify(.cancel, id)) }
+        catch { identifyCleanupUnconfirmed = true }
+        return result
+    }
+
+    private func pollIdentify(_ session: any FingerSession, id: UUID, sequence: Int,
+                              deadline: ContinuousClock.Instant) async throws -> FingerResult {
+        var previous = sequence
+        while now() < deadline {
+            let status = try await read(session)
+            guard now() < deadline else { break }
+            guard !status.paused, let inventory = status.fingers, !Self.enrolling(inventory.stage),
+                  let next = inventory.sequence, next >= previous else { return .changed }
+            previous = next
+            switch inventory.identify {
+            case .waiting(id):
+                phase = .waiting
+                try await sleep(min(.milliseconds(400), now().duration(to: deadline)))
+            case .matched(id, let slot):
+                guard let row = inventory.slots.first(where: { $0.id == slot }) else { return .changed }
+                return .matched(row)
+            case .noMatch(id): return .noMatch
+            case .idle: return .expired
+            default: return .changed
             }
         }
         return .timeout

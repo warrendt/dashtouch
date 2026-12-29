@@ -44,6 +44,12 @@ private actor FingerHTTP {
 
     init(_ initial: StatusSnapshot = FingerHarness.status()) { current = initial }
 
+    static func identifying(_ state: IdentifyStatus, label: String? = "old") -> StatusSnapshot {
+        var value = status([2], labels: label.map { [2: $0] } ?? [:])
+        value.fingers?.identify = state
+        return value
+    }
+
     static func inert(_ store: StatusStore) -> FingersModel {
         FingersModel(store: store, begin: { _ in XCTFail("Unexpected mutation session"); throw CancellationError() })
     }
@@ -111,6 +117,104 @@ private actor FingerHTTP {
 
 @MainActor final class FingersTests: XCTestCase {
     private typealias H = FingerHarness
+
+    func testIdentifyRechecksIdleAndRejectsLateRead() async {
+        for changed in [H.identifying(.waiting(UUID())), H.status([2]), H.status([2], paused: true)] {
+            let h = H(H.identifying(.idle))
+            await h.open()
+            h.current = changed
+            await h.run(.identify)
+            XCTAssertTrue(h.sent.isEmpty)
+        }
+        let h = H(H.identifying(.idle))
+        await h.open()
+        h.onSend = { [unowned h] command in
+            if case .identify(.start, let id) = command {
+                h.current = H.identifying(.matched(id, 2))
+                h.onRead = { [unowned h] in h.now = h.now.advanced(by: .seconds(25)) }
+            }
+        }
+        await h.run(.identify)
+        XCTAssertEqual(h.model.phase, .result(.timeout))
+        XCTAssertNil(h.model.matchMessage)
+    }
+
+    func testIdentifyRejectsLostOrReplacedSessionAndTimesOut() async {
+        let cases: [(FingerResult, (UUID) -> StatusSnapshot)] = [
+            (.changed, { _ in H.identifying(.matched(UUID(), 2)) }),
+            (.changed, { _ in H.identifying(.waiting(UUID())) }),
+            (.changed, { H.identifying(.matched($0, 3)) }),
+            (.expired, { _ in H.identifying(.idle) }),
+            (.disconnected, { _ in H.status(connected: false) }),
+            (.noMatch, { H.identifying(.noMatch($0)) }),
+            (.timeout, { H.identifying(.waiting($0)) })
+        ]
+        for (expected, reply) in cases {
+            let h = H(H.identifying(.idle))
+            await h.open()
+            let start = h.now
+            h.onSend = { [unowned h] command in
+                if case .identify(.start, let id) = command { h.current = reply(id) }
+                else { XCTAssertEqual(h.model.phase, .finishing) }
+            }
+            await h.run(.identify)
+            XCTAssertEqual(h.model.phase, .result(expected))
+            XCTAssertNil(h.model.matchMessage)
+            XCTAssertEqual(start.duration(to: h.now), expected == .timeout ? .seconds(25) : .zero)
+            guard case .identify(.start, let id) = h.sent.first else { return XCTFail() }
+            XCTAssertEqual(h.sent, [.identify(.start, id), .identify(.cancel, id)])
+        }
+    }
+
+    func testIdentifyAmbiguousStartOrLostStatusStillCleansUp() async {
+        for startFailed in [true, false] {
+            let h = H(H.identifying(.idle))
+            await h.open()
+            h.onSend = { [unowned h] command in
+                if case .identify(.start, let id) = command, !startFailed {
+                    h.current = H.identifying(.waiting(id))
+                } else { throw BoardProblem.unavailable }
+            }
+            h.onWait = { [unowned h] in h.offline = true }
+            await h.run(.identify)
+            XCTAssertEqual(h.model.phase, .result(.uncertain))
+            XCTAssertTrue(h.model.identifyCleanupUnconfirmed)
+            XCTAssertNil(h.model.matchMessage)
+            XCTAssertEqual(h.sent.count, 2)
+        }
+    }
+
+    func testIdentifyFreshLabelAndImmediateUnnamedMatch() async {
+        for named in [true, false] {
+            let h = H(H.identifying(.idle))
+            await h.open()
+            h.onSend = { [unowned h] command in
+                guard case .identify(.start, let id) = command else { return }
+                XCTAssertEqual(h.model.phase, .starting)
+                if named { h.replies.append(H.identifying(.waiting(id))) }
+                h.replies.append(H.identifying(.matched(id, 2), label: named ? "left index" : nil))
+            }
+            var waits = 0
+            h.onWait = { [unowned h] in
+                XCTAssertEqual(h.model.phase, .waiting)
+                waits += 1
+            }
+            h.model.review(.identify)
+            XCTAssertEqual(h.sessions, 0)
+            h.model.confirm()
+            h.model.confirm()
+            await h.model.work?.value
+            XCTAssertEqual(waits, named ? 1 : 0)
+            XCTAssertEqual(h.model.matchedSlot?.id, 2)
+            XCTAssertEqual(h.model.matchMessage, named ? "Matched slot 2: left index" : "Matched slot 2: Unnamed")
+            XCTAssertEqual(h.sessions, 1)
+        }
+        let legacy = H(H.status([2]))
+        await legacy.open()
+        await legacy.run(.identify)
+        XCTAssertNotNil(legacy.model.identifyGuidance)
+        XCTAssertEqual(legacy.sessions, 0)
+    }
 
     func testOnlyConfirmedIntentCrossesFakeHTTPAndRequiresReadAfterOK() async {
         let http = FingerHTTP()

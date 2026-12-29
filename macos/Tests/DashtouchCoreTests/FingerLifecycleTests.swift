@@ -10,6 +10,53 @@ import XCTest
         func open() { pending?.resume(); pending = nil }
     }
 
+    func testIdentifyDrainsStartOnQuitCloseAndFocusLoss() async throws {
+        for event in ["quit", "close", "focus"] {
+            let h = H(H.identifying(.idle)), gate = Gate(), quit = FingerTermination()
+            await h.open()
+            h.onSend = { command in
+                if case .identify(.start, _) = command { await gate.hold() }
+            }
+            h.model.review(.identify)
+            h.model.confirm()
+            try await h.until { gate.pending != nil }
+            var replied = false
+            switch event {
+            case "quit": XCTAssertTrue(quit.deferQuit(for: h.model) { replied = true })
+            case "close": h.model.deactivate()
+            default: h.model.resignActive()
+            }
+            XCTAssertFalse(h.model.showingSheet)
+            XCTAssertFalse(replied)
+            XCTAssertEqual(h.sent.count, 1)
+            guard case .identify(.start, let id) = h.sent.first else { return XCTFail() }
+            gate.open()
+            await h.model.work?.value
+            if event == "quit" { try await h.until { replied } }
+            XCTAssertEqual(h.sent, [.identify(.start, id), .identify(.cancel, id)])
+            XCTAssertNil(h.model.matchedSlot)
+        }
+    }
+
+    func testIdentifyFocusLossWithdrawsPromptAndCancelsOnce() async {
+        let h = H(H.identifying(.idle))
+        await h.open()
+        h.onSend = { [unowned h] command in
+            if case .identify(.start, let id) = command { h.current = H.identifying(.waiting(id)) }
+        }
+        h.onWait = { [unowned h] in
+            XCTAssertEqual(h.model.phase, .waiting)
+            h.model.review(.enrol(1))
+            XCTAssertEqual(h.model.intent, .identify)
+            h.model.resignActive()
+            XCTAssertFalse(h.model.showingSheet)
+            h.model.dismiss()
+        }
+        await h.run(.identify)
+        XCTAssertEqual(h.sent.count, 2)
+        XCTAssertEqual(h.model.phase, .idle)
+    }
+
     func testIdleQuitSynchronouslyDismissesReviewWithoutReply() async {
         let h = H()
         await h.open()

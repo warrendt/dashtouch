@@ -8,6 +8,7 @@ struct FingersPane: View {
         guard let status = model.store.snapshot else { return "Checking the helper…" }
         if status.portProblem || !status.connected { return status.detail }
         guard let index = model.index else { return "Waiting for the board’s slot list. Refresh to check again." }
+        if index.identify.busy { return "Identify is active. Wait for it to finish, then refresh." }
         if status.paused { return "Matching is paused. Finish the other edit, then refresh." }
         if status.sensorReading.condition != .good { return status.detail }
         if !model.canManage && model.phase == .idle { return "The board isn’t ready for changes. Refresh to check again." }
@@ -26,10 +27,18 @@ struct FingersPane: View {
                     if model.store.isRefreshing { ProgressView().controlSize(.small) }
                     Button { model.store.refresh() } label: { Image(systemName: "arrow.clockwise") }
                         .help("Refresh").buttonStyle(.borderless).disabled(model.store.isRefreshing || model.work != nil)
+                    Button("Identify…") { model.review(.identify) }
+                        .disabled(!model.canManage || model.index?.identify != .idle || model.index?.slots.isEmpty != false)
                     Button("Enrol Finger…") {
                         if let slot = model.index?.freeSlot { model.review(.enrol(slot)) }
                     }
                     .disabled(!model.canManage || model.index?.freeSlot == nil)
+                }
+                if let guidance = model.identifyGuidance { Text(guidance).foregroundStyle(.secondary) }
+                if model.identifyCleanupUnconfirmed { IdentifyCleanupWarning() }
+                if let message = model.matchMessage {
+                    matchedLabel(message)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.releaseUnconfirmed {
                     Label(FingerResult.releaseUnknown.message, systemImage: Condition.warning.symbol)
@@ -63,6 +72,12 @@ struct FingersPane: View {
         }
     }
 
+    private func matchedLabel(_ text: String) -> some View {
+        Label { Text(verbatim: text).fontWeight(.medium) } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Condition.good.color)
+        }
+    }
+
     private func slotRow(_ slot: FingerSlot) -> some View {
         HStack(spacing: UI.m) {
             VStack(alignment: .leading, spacing: UI.xxs) {
@@ -72,6 +87,9 @@ struct FingersPane: View {
                 Text("Slot \(slot.id)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
+            if model.matchedSlot == slot {
+                matchedLabel("Matched")
+            }
             Button(slot.label == nil ? "Name…" : "Rename…") { model.review(.name(slot)) }
             Button("Delete…") { model.review(.delete(slot)) }
         }
@@ -79,9 +97,19 @@ struct FingersPane: View {
     }
 }
 
+private struct IdentifyCleanupWarning: View {
+    var body: some View {
+        Label("Couldn’t confirm that Identify stopped. It expires 30 seconds after starting. Wait, then refresh before touching the sensor.", systemImage: Condition.warning.symbol)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 extension FingerResult {
     var message: String {
         switch self {
+        case .matched(let row): "Matched slot \(row.id): \(row.label ?? "Unnamed")"
+        case .noMatch: "The sensor didn’t recognise this finger. Try Identify again with an enrolled finger."
+        case .expired: "Identify ended. Refresh and start Identify again."
         case .enrolled: "The board confirmed the new slot. You can name it now or later."
         case .deleted: "The refreshed slot list confirms this finger was deleted."
         case .renamed: "The helper confirmed the new name and matching has resumed."
@@ -106,7 +134,7 @@ struct FingerSheet: View {
             if let intent = model.intent {
                 switch model.phase {
                 case .review: preview(intent)
-                case .editing, .reviewName: editor(intent.slot)
+                case .editing, .reviewName: if let slot = intent.slot { editor(slot) }
                 case .result(let outcome): result(outcome, intent: intent)
                 case .idle: EmptyView()
                 default: progress(intent)
@@ -120,6 +148,10 @@ struct FingerSheet: View {
 
     @ViewBuilder private func preview(_ intent: FingerIntent) -> some View {
         switch intent {
+        case .identify:
+            title("Identify a finger?", "touchid")
+            Text("The helper temporarily stops typing passwords while it checks one touch. Wait for the prompt before touching the sensor. Typing resumes when Identify ends or after 30 seconds.")
+            actions("Start Identify", action: model.confirm)
         case .enrol(let slot):
             title("Enrol a finger in slot \(slot)?", "touchid")
             Text("Use the same finger twice. Its fingerprint will be stored on the sensor.")
@@ -148,6 +180,7 @@ struct FingerSheet: View {
         default: 0
         }
         let prompt = switch model.phase {
+        case .waiting: "Touch the sensor to identify your finger"
         case .place: "Place your finger on the sensor"
         case .lift: "Lift your finger"
         case .second: "Place the same finger again"
@@ -156,12 +189,15 @@ struct FingerSheet: View {
         case .finishing: "Finishing…"
         default: "Waiting for the helper…"
         }
-        title(prompt, step > 0 ? "touchid" : "arrow.clockwise")
-        if step > 0 {
+        title(prompt, step > 0 || model.phase == .waiting ? "touchid" : "arrow.clockwise")
+        if step > 0, let slot = intent.slot {
             ProgressView(value: Double(step), total: 3).progressViewStyle(.linear)
-            Text("Slot \(intent.slot) · Step \(step) of 3").monospacedDigit().foregroundStyle(.secondary)
+            Text("Slot \(slot) · Step \(step) of 3").monospacedDigit().foregroundStyle(.secondary)
         } else { ProgressView().controlSize(.small) }
-        if case .name = intent {
+        if intent == .identify {
+            if model.phase == .waiting { Text("Password typing is off for this check.") }
+            HStack { Spacer(); Button("Cancel", role: .cancel, action: model.dismiss).disabled(model.stopping) }
+        } else if case .name = intent {
             if model.phase == .starting {
                 HStack { Spacer(); Button("Cancel", role: .cancel, action: model.dismiss) }
             }
@@ -197,6 +233,8 @@ struct FingerSheet: View {
     @ViewBuilder private func result(_ outcome: FingerResult, intent: FingerIntent) -> some View {
         let success = [.enrolled, .deleted, .renamed].contains(outcome)
         let heading = switch outcome {
+        case .noMatch: "No match"
+        case .expired: "Identify ended"
         case .enrolled: "Finger enrolled"
         case .deleted: "Finger deleted"
         case .renamed: "Name saved"
@@ -211,9 +249,12 @@ struct FingerSheet: View {
             Image(systemName: tone.symbol).symbolRenderingMode(.hierarchical).foregroundStyle(tone.color)
             Text(heading).font(.headline)
             Spacer()
-            Text("Slot \(intent.slot)").font(.subheadline).foregroundStyle(.secondary)
+            if let slot = intent.slot { Text("Slot \(slot)").font(.subheadline).foregroundStyle(.secondary) }
         }
-        Text(outcome.message)
+        if intent == .identify && outcome == .timeout {
+            Text("Identify timed out. Refresh and start Identify again.")
+        } else { Text(outcome.message) }
+        if intent == .identify && model.identifyCleanupUnconfirmed { IdentifyCleanupWarning() }
         HStack(spacing: UI.m) {
             Spacer()
             Button("Done", action: model.dismiss).keyboardShortcut(.defaultAction)

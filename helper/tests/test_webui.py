@@ -27,7 +27,8 @@ class FakeDaemon:
         self.events = []
         self._events_lock = threading.Lock()
 
-    def send_command(self, line):
+    def send_command(self, line, *, pending_label=None):
+        self.pending_label = pending_label
         self.sent.append(line)
 
     def log_event(self, direction, text):
@@ -35,6 +36,9 @@ class FakeDaemon:
 
     def health(self):
         return CANNED_HEALTH
+
+    def identify_status(self):
+        return None
 
 
 def start():
@@ -53,6 +57,19 @@ def req(host, port, method, path, body=None, token=None):
     c.request(method, path, json.dumps(body) if body else None, headers)
     r = c.getresponse()
     return r.status, json.loads(r.read() or b"{}")
+
+
+def test_identify_requires_host_token_and_exact_body():
+    d, host, port, token = start()
+    d.identify = mock.Mock(return_value=True)
+    path = "/api/identify"
+    body = {"action": "start", "id": "abcdef01-2345-6789-abcd-ef0123456789"}
+    assert req(host, port, "POST", path, body)[0] == 403
+    assert req_with_host(host, port, "POST", path, "invalid.example", body, token)[0] == 403
+    for invalid in [[], [body], {"id": body["id"]}, dict(body, action="stop"),
+                    dict(body, id=None), dict(body, id="abc"), dict(body, slot=1)]:
+        assert req(host, port, "POST", path, invalid, token)[0] == 400
+    d.identify.assert_not_called()
 
 
 def test_status_needs_no_token():

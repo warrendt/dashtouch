@@ -46,6 +46,10 @@ class Daemon:
         self._clock = time.monotonic
         self._pause_requested = False
         self._write_epoch = 0
+        self._identify_deadline = 0.0
+        self._legacy_typing_until = 0.0
+        self._touch_inflight = False
+        self._discard_ev = False
         self._pending = None
         # Tolerant: a fresh checkout (or a setup that never finished) has
         # nothing in the Keychain yet. Run anyway — health() surfaces the
@@ -55,6 +59,11 @@ class Daemon:
         self._ser = None
         self._write_lock = threading.Lock()
         self._events_lock = threading.Lock()
+        self._diagnostic_lock = threading.Lock()
+        self._diagnostic_reply = threading.Event()
+        self._diagnostic_expected = None
+        self._pairing_confirmed = False
+        self._identify_stop = False
         self.events: list[dict] = []
         self.pending_label = None
         # Set only by a click on the page's "check for updates" button
@@ -62,7 +71,7 @@ class Daemon:
         # in memory only — not persisted, doesn't survive a restart — so
         # /api/status can hand it back to the page without re-fetching.
         self.last_update_check = None
-        self.state = {"connected": False, "last_line": "", "sensor": "unknown",
+        self.state = {"connected": False, "identify": None, "last_line": "", "sensor": "unknown",
                       "fw": "unknown", "enroll_stage": "", "cap": "",
                       "slots_used": [], "event_seq": 0, "hmac_failures": 0,
                       "last_match": None, "match_denial": None, "gate": False,
@@ -92,12 +101,17 @@ class Daemon:
         """New serial session: counter restarts per protocol.md replay rules.
         Event seq is NOT reset — it's monotonic across reconnects so the web page's
         polling logic remains simple."""
-        self._last_counter = 0
-        self.state["connected"] = True
-        self._pending = None
-        self.state.update(paused=False, last_match=None, match_denial=None, gate=False,
-                          last_line="", enroll_stage="")
-        self._pause_requested = False
+        with self._write_lock:
+            self._reset_identify_locked()
+            self._last_counter = 0
+            self._pending = None
+            self.pending_label = None
+            # A new USB session can be a different board on the same port.
+            self._pairing_confirmed = False
+            self.state.update(connected=True, paused=False, last_match=None, match_denial=None,
+                              gate=False, last_line="", enroll_stage="", settings=None,
+                              slots_used=[], cap="", sensor="unknown", fw="unknown", hmac_failures=0)
+            self._pause_requested = False
         # A stale pause (page reload mid-naming, or this helper itself
         # restarting) must never survive a reconnect — clear it before
         # anything else so the sensor is guaranteed live again.
@@ -135,7 +149,10 @@ class Daemon:
         if self._creds_loaded_at and now - self._creds_loaded_at < self._CREDENTIAL_TTL:
             return self.pairing_key is not None and self._password is not None
         try:
-            self.pairing_key = keychain.get_pairing_key(self.serial_number)
+            key = keychain.get_pairing_key(self.serial_number)
+            if key != self.pairing_key:
+                self._pairing_confirmed = False
+            self.pairing_key = key
             self._password = keychain.get_password(self.serial_number)
         except keychain.KeychainError:
             self.pairing_key = None
@@ -150,8 +167,51 @@ class Daemon:
         self.state.update(last_match=None, match_denial=reason)
         self.log_event("helper", f"Typing blocked: {reason}")
 
+    def _end_identify_locked(self):
+        # Firmware emits TOUCH then EV. A queued EV still belongs to the old
+        # session even if a client cancels or the idle loop expires it first.
+        self._discard_ev = True
+        self.state["identify"] = None
+        self._write_epoch += 1
+
+    def _reset_identify_locked(self):
+        self._end_identify_locked()
+        self._identify_stop = False
+        self._touch_inflight = self._discard_ev = False
+        self._legacy_typing_until = 0.0
+
+    def _expire_identify_locked(self):
+        if self.state["identify"] and self._clock() >= self._identify_deadline:
+            self._end_identify_locked()
+
+    def identify_status(self):
+        with self._write_lock:
+            self._expire_identify_locked()
+            return self.state["identify"]
+
+    def identify(self, action, session_id):
+        with self._write_lock:
+            self._expire_identify_locked()
+            active = self.state["identify"]
+            if action == "cancel":
+                if not active or active["id"] != session_id:
+                    return False
+                self._end_identify_locked()
+                return True
+            if (action != "start" or active or not self.state["connected"] or self._ser is None
+                    or self._diagnostic_lock.locked() or self._paused() or self._pending
+                    or self._clock() < self._legacy_typing_until
+                    or self.pending_label or self.state["enroll_stage"].startswith(("ENROLL_WAIT", "ENROLL_REMOVE"))):
+                return False
+            self._write_epoch += 1
+            self._discard_ev = self._touch_inflight
+            self._identify_deadline = self._clock() + 30.0
+            self.state.update(identify={"id": session_id, "state": "waiting"}, last_match=None)
+            return True
+
     def _expire(self):
         with self._write_lock:
+            self._expire_identify_locked()
             if self._pending and self._clock() >= self._pending.deadline:
                 self._deny("stopped")
 
@@ -184,13 +244,26 @@ class Daemon:
         return self._pause_requested or self.state["paused"]
 
     def _match(self, line):
-        epoch = self._write_epoch
-        # health() can refresh concurrently. Verify and encrypt with one snapshot.
+        with self._write_lock:
+            epoch = self._write_epoch
+            session = self.state["identify"]
+            discard = self._discard_ev
+            self._pending = None
+            self.state["last_match"] = None
+        # Identify only needs the pairing key. Never obtain a password for a scan.
         with self._credentials_lock:
-            if not self._refresh_locked():
+            if session or discard:
+                try:
+                    key = (self.pairing_key if self.pairing_key and self._creds_loaded_at and
+                           time.time() - self._creds_loaded_at < self._CREDENTIAL_TTL else
+                           keychain.get_pairing_key(self.serial_number))
+                except keychain.KeychainError:
+                    return
+            elif not self._refresh_locked():
                 self.log_event("helper", "Mac-side setup is incomplete — run ./setup")
                 return
-            key, password = self.pairing_key, self._password
+            else:
+                key, password = self.pairing_key, self._password
         try:
             ev = protocol.verify_ev(key, line, self._last_counter)
         except protocol.ProtocolError as exc:
@@ -198,8 +271,18 @@ class Daemon:
                 self.state["hmac_failures"] += 1
                 self.log_event("helper", "Pairing check failed")
             return
-        self._last_counter = ev.counter
-        self.state.update(last_match=None, match_denial=None)
+        with self._write_lock:
+            self._last_counter = ev.counter
+            self._pairing_confirmed = self.pairing_key == key
+            self._expire_identify_locked()
+            self._touch_inflight = False
+            if discard or session or epoch != self._write_epoch:
+                if (not discard and session and session is self.state["identify"]
+                        and session["state"] == "waiting" and 1 <= ev.slot <= 200):
+                    self.state["identify"] = dict(session, state="matched", slot=ev.slot)
+                self._identify_stop = self._write_locked("STOP") and bool(session or discard)
+                return
+            self.state.update(last_match=None, match_denial=None)
         if self._paused():
             return self._deny("paused")
         identity, reason = safety_gate.sample(self._probe)
@@ -215,16 +298,72 @@ class Daemon:
                 return self._deny("stopped")
             if self.state["gate"]:
                 self._pending = _Pending(ev.nonce, identity, deadline)
+            else:
+                # Older firmware has no CHECK exchange to mark active typing.
+                self._legacy_typing_until = deadline
             self.state["last_match"] = {"slot": ev.slot, "score": ev.score}
+
+    def diagnose(self, timeout=0.65):
+        """Check the serial link and board's built-in test vectors on request."""
+        if not self._diagnostic_lock.acquire(blocking=False):
+            return None
+        try:
+            result = {'pong': False, 'selftest': False}
+            link = self._ser
+            for command, field, replies in [('PING', 'pong', ('PONG',)),
+                                             ('SELFTEST', 'selftest', ('SELFTEST_OK', 'SELFTEST_FAIL'))]:
+                with self._write_lock:
+                    if (link is None or self._ser is not link or not self.state['connected']
+                            or self._paused() or self._pending or self.state.get('identify')
+                            or self.state['enroll_stage'].startswith(('ENROLL_WAIT', 'ENROLL_REMOVE'))):
+                        return None
+                    self._diagnostic_expected = replies
+                    self._diagnostic_reply.clear()
+                    self._write_epoch += 1
+                    if not self._write_locked(command):
+                        return None
+                if not self._diagnostic_reply.wait(timeout) or self._ser is not link:
+                    break
+                result[field] = self._diagnostic_value == replies[0]
+            return result
+        finally:
+            self._diagnostic_expected = None
+            self._diagnostic_lock.release()
 
     # -- pure logic (unit-tested) ------------------------------------
     def handle_line(self, line: str) -> None:
+        if self._identify_stop:
+            self._identify_stop = False
+            if line == 'ERR typing_stopped':
+                # The deliberate STOP ends this match without typing. It isn't a failed login.
+                self.state['last_line'] = ''
+                self.log_event('device', 'Identify finished')
+                return
+        if line in ('PONG', 'SELFTEST_OK', 'SELFTEST_FAIL'):
+            if line in (self._diagnostic_expected or ()):
+                self._diagnostic_value = line
+                self._diagnostic_expected = None
+                self._diagnostic_reply.set()
+                self.log_event('device', line)
+            return
         if line.lstrip().upper().startswith("CHECK"):
             return self._check(line)
         if line.lstrip().upper().startswith("EV"):
-            self._pending = None
-            self.state["last_match"] = None
             return self._match(line)
+        if line in ("TOUCH", "NO_MATCH"):
+            epoch = self._write_epoch
+            with self._write_lock:
+                crossed_boundary = epoch != self._write_epoch
+                self._expire_identify_locked()
+                session = self.state["identify"]
+                self._touch_inflight = line == "TOUCH"
+                if self._touch_inflight:
+                    self._discard_ev = crossed_boundary
+                elif not crossed_boundary and session and session["state"] == "waiting":
+                    self.state["identify"] = dict(session, state="no_match")
+        elif line == "TYPED" or line.startswith("ERR "):
+            with self._write_lock:
+                self._legacy_typing_until = 0.0
         # Never echo unknown serial payloads into launchd, history or status.
         if line.startswith("ENROLL_FAIL"):
             line = "ENROLL_FAIL"
@@ -258,8 +397,11 @@ class Daemon:
             self.state["event_seq"] += 1
 
         if line.startswith("BOOT "):
-            self.state.update(gate=False, last_line="", enroll_stage="", last_match=None, match_denial=None)
-            self._last_counter = 0
+            with self._write_lock:
+                self._reset_identify_locked()
+                self.pending_label = None
+                self.state.update(gate=False, last_line="", enroll_stage="", last_match=None, match_denial=None)
+                self._last_counter = 0
             parts = line.split()
             if len(parts) >= 3 and re.fullmatch(r"[a-zA-Z0-9._-]{1,31}", parts[2]):
                 self.state["fw"] = parts[2]
@@ -447,7 +589,9 @@ class Daemon:
             pairing_state = "bad"
             pairing_detail = f"{n} rejected signatures — the gadget and this Mac disagree"
         elif self.pairing_key is not None:
-            pairing_ok, pairing_state, pairing_detail = True, "ok", "Paired"
+            pairing_ok, pairing_state = True, "ok"
+            pairing_detail = ("Paired" if connected and self._pairing_confirmed else
+                              "Key configured · waiting for a verified match")
         else:
             pairing_ok, pairing_state, pairing_detail = False, "bad", "Key missing"
         rows.append({
@@ -456,6 +600,7 @@ class Daemon:
             "ok": pairing_ok,
             "state": pairing_state,
             "detail": pairing_detail,
+            "verified": bool(connected and pairing_ok and self._pairing_confirmed),
             "fix": "help-pairing",
         })
 
@@ -475,6 +620,7 @@ class Daemon:
 
     # -- I/O ----------------------------------------------------------
     def _disconnect_locked(self):
+        self._reset_identify_locked()
         self._pending = None
         self._ser = None
         self.state.update(connected=False, gate=False, last_match=None)
@@ -493,10 +639,20 @@ class Daemon:
             self._disconnect_locked()
             return False
 
-    def send_command(self, line: str) -> None:
+    def send_command(self, line: str, *, pending_label=None) -> bool:
         if line.startswith(("PW", "CONTINUE", "STOP")):
-            return  # Match traffic has no general command path.
+            return False  # Match traffic has no general command path.
         with self._write_lock:
+            self._expire_identify_locked()
+            if self.state["identify"]:
+                if line == "PAUSE 1":
+                    # Naming must always be able to prevent typing.
+                    self._end_identify_locked()
+                elif line.startswith(("PAUSE ", "ENROLL ", "DELETE ", "SET ")):
+                    return False
+            if line.startswith("ENROLL "):
+                self.pending_label = pending_label
+                self.state["enroll_stage"] = ""
             if line in ("PAUSE 1", "PAUSE 0"):
                 self._pause_requested = line == "PAUSE 1"
                 if self._pending:
@@ -505,6 +661,7 @@ class Daemon:
             self._write_locked(line)
             # Evidence sampled before a competing serial write may be stale.
             self._write_epoch += 1
+            return True
 
     def run_forever(self) -> None:
         url = webui.start(self)

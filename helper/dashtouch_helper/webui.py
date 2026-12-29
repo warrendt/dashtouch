@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import secrets
 import threading
 import time
@@ -213,12 +214,14 @@ def _make_handler(daemon, token):
                 self._static("style.css", "text/css")
             elif path == "/api/status":
                 st = dict(daemon.state)
+                st["identify"] = daemon.identify_status()
                 # This is the effective Keychain account, including --serial.
                 # Never infer it from a USB device name or return item contents.
                 st["board_serial"] = getattr(daemon, "serial_number", None)
                 st["slots"] = _load_labels()
                 st["health"] = daemon.health()
                 st["last_update_check"] = getattr(daemon, "last_update_check", None)
+                st["diagnostics"] = callable(getattr(daemon, "diagnose", None))
                 self._json(200, st)
             elif path == "/api/log":
                 if not secrets.compare_digest(self.headers.get("X-DT-Token") or "", token):
@@ -245,6 +248,34 @@ def _make_handler(daemon, token):
             if not secrets.compare_digest(self.headers.get("X-DT-Token") or "", token):
                 daemon.log_event("web", "rejected: bad token")
                 self._json(403, {"error": "bad token"})
+                return
+
+            if self.path == "/api/diagnostics":
+                result = daemon.diagnose()
+                if result is None:
+                    self._json(409, {"error": "Device busy or unavailable"})
+                else:
+                    self._json(200, result)
+                return
+
+            if self.path == "/api/identify":
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    if not 0 < n <= 1024:
+                        raise ValueError
+                    body = json.loads(self.rfile.read(n))
+                    if (not isinstance(body, dict) or set(body) != {"action", "id"}
+                            or body["action"] not in ("start", "cancel")
+                            or not isinstance(body["id"], str)
+                            or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", body["id"])):
+                        raise ValueError
+                except ValueError:
+                    self._json(400, {"error": "bad request"})
+                    return
+                if not daemon.identify(body["action"], body["id"]):
+                    self._json(409, {"error": "Device busy or unavailable"})
+                    return
+                self._json(202, {"ok": True})
                 return
 
             if self.path == "/api/check-update":
@@ -283,7 +314,9 @@ def _make_handler(daemon, token):
                     self._json(400, {"error": "paused must be a boolean"})
                     return
 
-                daemon.send_command(f"PAUSE {1 if paused else 0}")
+                if daemon.send_command(f"PAUSE {1 if paused else 0}") is False:
+                    self._json(409, {"error": "Identify active"})
+                    return
                 daemon.log_event("web", f"pause: set to {paused}")
                 self._json(202, {"ok": True})
                 return
@@ -327,7 +360,9 @@ def _make_handler(daemon, token):
                     self._json(400, {"error": "unknown key"})
                     return
 
-                daemon.send_command(f"SET {key} {n_val}")
+                if daemon.send_command(f"SET {key} {n_val}") is False:
+                    self._json(409, {"error": "Identify active"})
+                    return
                 daemon.log_event("web", f"settings: set {key} to {n_val}")
                 self._json(202, {"ok": True})
                 return
@@ -357,15 +392,18 @@ def _make_handler(daemon, token):
                     if self.path == "/api/enroll":
                         # Store pending_label; commit only on ENROLL_OK
                         label_text = str(body.get("label", ""))[:64]
-                        daemon.pending_label = {"slot": slot, "label": label_text}
-                        daemon.state["enroll_stage"] = ""
-                        daemon.send_command(f"ENROLL {slot}")
+                        pending = {"slot": slot, "label": label_text}
+                        if daemon.send_command(f"ENROLL {slot}", pending_label=pending) is False:
+                            self._json(409, {"error": "Identify active"})
+                            return
                         daemon.log_event("web", f"enroll slot {slot} accepted")
                         self._json(202, {"ok": True})
                     elif self.path == "/api/delete":
+                        if daemon.send_command(f"DELETE {slot}") is False:
+                            self._json(409, {"error": "Identify active"})
+                            return
                         labels.pop(str(slot), None)
                         _save_labels(labels)
-                        daemon.send_command(f"DELETE {slot}")
                         daemon.log_event("web", f"delete slot {slot} accepted")
                         self._json(202, {"ok": True})
                     else:

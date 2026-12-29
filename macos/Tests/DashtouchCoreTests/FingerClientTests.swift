@@ -34,6 +34,47 @@ private actor Script {
 
 @MainActor
 final class FingerClientTests: XCTestCase {
+    func testIdentifyWireFormat() async throws {
+        let id = UUID()
+        let client = StatusClient(readLink: { "http://127.0.0.1:5555/" }, transport: { request in
+            XCTAssertEqual(request.url?.port, 5555)
+            let token = request.value(forHTTPHeaderField: "X-DT-Token")
+            if request.httpMethod == "GET" {
+                XCTAssertNil(token)
+                if request.url?.path == "/api/token" { return (Data(#"{"token":"fixture"}"#.utf8), 200) }
+                XCTAssertEqual(request.url?.path, "/api/status")
+                return (reading(#""slots_used":[2],"identify":{"id":"\#(id)","state":"matched","slot":2}"#), 200)
+            }
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/identify")
+            XCTAssertEqual(token, "fixture")
+            let body = try JSONDecoder().decode([String:String].self, from: request.httpBody ?? Data())
+            XCTAssertEqual(body, ["action": "start", "id": id.uuidString])
+            return (Data(#"{"ok":true}"#.utf8), 202)
+        })
+        let session = try await client.beginFingerSession(port: 5555)
+        try await session.send(.identify(.start, id))
+        let status = try await session.status()
+        XCTAssertEqual(status.fingers?.identify, .matched(id, 2))
+        XCTAssertEqual(try StatusClient.decode(reading(#""slots_used":[]"#)).fingers?.identify, .unsupported)
+        XCTAssertEqual(try StatusClient.decode(reading(#""slots_used":[],"identify":null"#)).fingers?.identify, .idle)
+    }
+
+    func testIdentifyCancellationRequiresPositiveReceipt() async throws {
+        let id = UUID()
+        let client = StatusClient(readLink: { nil }, transport: { request in
+            if request.url?.path == "/api/token" { return (Data(#"{"token":"fixture"}"#.utf8), 200) }
+            XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:3274/api/identify")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-DT-Token"), "fixture")
+            let body = try JSONDecoder().decode([String:String].self, from: request.httpBody ?? Data())
+            XCTAssertEqual(body, ["action": "cancel", "id": id.uuidString])
+            return (Data(#"{"ok":false}"#.utf8), 202)
+        })
+        let session = try await client.beginFingerSession(port: 3274)
+        do { try await session.send(.identify(.cancel, id)); XCTFail() } catch {}
+    }
+
     func testInventory() throws {
         let body = reading(#""slots_used":[4,1,3,1],"slots":{"1":"sample","2":"unused","3":{"label":"  "},"4":{"label":"test"}},"cap":"250","event_seq":8,"enroll_stage":"ENROLL_OK 4""#)
         let inventory = try StatusClient.decode(body).fingers

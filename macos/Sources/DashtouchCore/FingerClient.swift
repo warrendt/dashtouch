@@ -31,11 +31,30 @@ enum FingerStage: Equatable, Sendable {
     }
 }
 
+enum IdentifyStatus: Equatable, Sendable, Decodable {
+    case unsupported, idle, waiting(UUID), matched(UUID, Int), noMatch(UUID)
+
+    private enum Key: CodingKey { case id, state, slot }
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        let id = try fields.decode(UUID.self, forKey: .id)
+        switch try fields.decode(String.self, forKey: .state) {
+        case "waiting" where !fields.contains(.slot): self = .waiting(id)
+        case "no_match" where !fields.contains(.slot): self = .noMatch(id)
+        case "matched": self = .matched(id, try fields.decode(Int.self, forKey: .slot))
+        default: throw BoardProblem.unavailable
+        }
+    }
+
+    var busy: Bool { self != .unsupported && self != .idle }
+}
+
 struct FingerInventory: Equatable, Sendable {
     let slots: [FingerSlot]
     let capacity: Int?
     let sequence: Int?
     let stage: FingerStage
+    var identify: IdentifyStatus = .unsupported
 
     var countText: String {
         if let capacity { return "\(slots.count) of \(capacity)" }
@@ -50,7 +69,7 @@ struct FingerInventory: Equatable, Sendable {
 }
 
 extension FingerInventory: Decodable {
-    private enum Keys: String, CodingKey { case slots_used, slots, cap, event_seq, enroll_stage }
+    private enum Keys: String, CodingKey { case slots_used, slots, cap, event_seq, enroll_stage, identify }
     private struct Entry: Decodable {
         let label: String?
         private enum Key: CodingKey { case label }
@@ -64,6 +83,9 @@ extension FingerInventory: Decodable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
+        if fields.contains(.identify) {
+            identify = try fields.decodeIfPresent(IdentifyStatus.self, forKey: .identify) ?? .idle
+        }
         let used = try fields.decode([Int].self, forKey: .slots_used)
         guard used.allSatisfy((1...200).contains) else { throw BoardProblem.unavailable }
         let entries = try? fields.decode([String: Entry].self, forKey: .slots)
@@ -79,12 +101,16 @@ extension FingerInventory: Decodable {
 }
 
 enum FingerCommand: Equatable, Sendable {
+    enum IdentifyAction: String, Sendable { case start, cancel }
+    case identify(IdentifyAction, UUID)
     case enrol(Int), delete(Int), label(Int, String), pause(Bool)
 
     fileprivate func payload() throws -> (String, Data) {
         let path: String
         let body: [String: Any]
         switch self {
+        case .identify(let action, let id):
+            path = "identify"; body = ["action": action.rawValue, "id": id.uuidString]
         case .enrol(let id) where (1...200).contains(id):
             path = "enroll"; body = ["slot": id, "label": ""]
         case .delete(let id) where (1...200).contains(id):
@@ -109,6 +135,10 @@ protocol FingerSession: Sendable {
 
 extension StatusClient {
     func beginFingerSession(port: Int) async throws -> any FingerSession {
+        try await OperationSession(client: self, port: port, token: operationToken(port: port))
+    }
+
+    func operationToken(port: Int) async throws -> String {
         struct Authorization: Decodable { let token: String }
         guard try await discoveredPort() == port else { throw BoardProblem.changed }
         try Task.checkCancellation()
@@ -118,7 +148,7 @@ extension StatusClient {
               (try? Self.conflictingKeys(data).contains("token")) == false,
               !auth.token.isEmpty, auth.token.utf8.allSatisfy({ (33...126).contains($0) })
         else { throw BoardProblem.unavailable }
-        return OperationSession(client: self, port: port, token: auth.token)
+        return auth.token
     }
 }
 

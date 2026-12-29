@@ -1,8 +1,10 @@
 import hashlib
 import hmac as hmac_mod
+import io
 import json
 import pathlib
 import subprocess
+import threading
 import time
 from unittest import mock
 
@@ -199,6 +201,172 @@ def api_get(d, path):
     return data
 
 
+IDENTIFY_ID = "AABBCCDD-1234-4567-890A-BBCCDD001122"
+
+
+def post(d, body, path="/api/identify"):
+    handler = daemon.webui._make_handler(d, "synthetic")
+    request = object.__new__(handler)
+    request.server = mock.Mock(server_address=("localhost", 1234))
+    data = json.dumps(body).encode()
+    request.headers = {"Host": "localhost:1234", "X-DT-Token": "synthetic",
+                       "Content-Length": str(len(data))}
+    request.rfile = io.BytesIO(data)
+    request.path = path
+    request._json = mock.Mock()
+    request.do_POST()
+    return request._json.call_args.args
+
+
+def test_identify_handler_to_verified_match():
+    d = make_daemon()
+    d.state.update(connected=True, gate=True, last_match={"slot": 5})
+    assert api_get(d, "/api/status")["identify"] is None
+    assert post(d, {"action": "start", "id": IDENTIFY_ID}) == (202, {"ok": True})
+    assert api_get(d, "/api/status")["identify"] == {"id": IDENTIFY_ID, "state": "waiting"}
+    with mock.patch.object(protocol, "encrypt_password") as encrypt:
+        d.handle_line("TOUCH")
+        d.handle_line(make_ev_line(KEY, "ab" * 16, 1, 2, 80))
+        encrypt.assert_not_called()
+    assert api_get(d, "/api/status")["identify"] == {"id": IDENTIFY_ID, "state": "matched", "slot": 2}
+    assert d._last_counter == 1 and d._pending is None
+    assert d._ser.written == [b"STOP\n"]
+
+
+def identifying():
+    d = make_daemon()
+    d.state.update(connected=True, gate=True)
+    d._clock = mock.Mock(return_value=10.)
+    assert d.identify("start", IDENTIFY_ID)
+    return d
+
+
+@pytest.mark.parametrize("end", ["cancel", "expiry", "poll", "idle"])
+@pytest.mark.parametrize("touch", [True, False])
+def test_identify_late_event_cannot_type(end, touch):
+    d = identifying()
+    if touch:
+        d.handle_line("TOUCH")
+    d._clock.return_value = 39.99
+    assert d.identify_status()["state"] == "waiting"
+    if end == "cancel":
+        assert post(d, {"action": "cancel", "id": IDENTIFY_ID}) == (202, {"ok": True})
+    else:
+        d._clock.return_value = 40.
+        if end == "poll":
+            assert d.identify_status() is None
+        elif end == "idle":
+            d._expire()
+    with mock.patch.object(protocol, "encrypt_password") as encrypt:
+        d.handle_line(VECTORS["ev_line"])
+        d.handle_line(VECTORS["ev_line"])
+        d.handle_line(CHECK)
+        encrypt.assert_not_called()
+    assert d.identify_status() is None and d._last_counter == VECTORS["counter"]
+    assert d._ser.written == [b"STOP\n", b"STOP\n"]
+    d.handle_line("TOUCH")
+    d.handle_line(make_ev_line(KEY, "aa" * 16, d._last_counter + 1, 2, 80))
+    assert d._ser.written[-1].startswith(b"PW ") and d._pending
+
+
+def test_identify_first_outcome_and_conflicts():
+    d = identifying()
+    for line in ("NO_MATCH extra", "EV invalid", VECTORS["ev_line"] + "0"):
+        d.handle_line(line)
+    assert d.identify_status()["state"] == "waiting" and d._last_counter == 0
+    for action in ("start", "cancel"):
+        assert post(d, {"action": action, "id": IDENTIFY_ID.replace("A", "B")})[0] == 409
+    for route, data in [("enroll", {"slot": 2}), ("delete", {"slot": 2}),
+                        ("settings", {"key": "idle_color", "value": 1})]:
+        assert post(d, data, "/api/" + route)[0] == 409
+    assert not d.pending_label and not d._ser.written
+    d.handle_line("NO_MATCH")
+    d.handle_line("TOUCH")
+    d.handle_line(VECTORS["ev_line"])
+    assert d.identify_status() == {"id": IDENTIFY_ID, "state": "no_match"}
+    assert d.identify("cancel", IDENTIFY_ID)
+    d.handle_line(VECTORS["ev_line"])
+    assert d._ser.written == [b"STOP\n"]
+
+
+def test_identify_rejects_busy_and_disconnected():
+    d = make_daemon()
+    assert not d.identify("start", IDENTIFY_ID)
+    d.state["connected"] = True
+    with d._diagnostic_lock:
+        assert not d.identify("start", IDENTIFY_ID)
+    d.send_command("PAUSE 1")
+    assert not d.identify("start", IDENTIFY_ID)
+    d.handle_line("PAUSE_OK 1")
+    assert not d.identify("start", IDENTIFY_ID)
+    d.handle_line("PAUSE_OK 0")
+    assert post(d, {"slot": 1}, "/api/enroll")[0] == 202
+    assert not d.identify("start", IDENTIFY_ID)
+    d = pending()
+    d.state["connected"] = True
+    assert not d.identify("start", IDENTIFY_ID)
+
+
+@pytest.mark.parametrize("reset", ["disconnect", "connect", "boot"])
+def test_identify_reset(reset):
+    d = identifying()
+    if reset == "disconnect":
+        with d._write_lock:
+            d._disconnect_locked()
+    elif reset == "connect":
+        d._on_connect()
+    else:
+        d.handle_line("BOOT dashtouch v1")
+    assert d.identify_status() is None
+
+
+def test_identify_preserves_naming_pause_and_rejects_legacy_typing():
+    d = identifying()
+    assert post(d, {"paused": True}, "/api/pause")[0] == 202
+    assert d.identify_status() is None and d._paused()
+    assert not d.identify("start", IDENTIFY_ID)
+    d = make_daemon()
+    d.state["connected"] = True
+    d.handle_line(VECTORS["ev_line"])
+    assert not d.identify("start", IDENTIFY_ID)
+    d.handle_line("TYPED")
+    assert d.identify("start", IDENTIFY_ID)
+
+
+def test_identify_touch_cannot_cross_sessions():
+    d = identifying()
+    d.handle_line("TOUCH")
+    assert d.identify("cancel", IDENTIFY_ID)
+    assert d.identify("start", IDENTIFY_ID)
+    d.handle_line(VECTORS["ev_line"])
+    assert d.identify_status()["state"] == "waiting"
+    d.handle_line("TOUCH")
+    d.handle_line(make_ev_line(KEY, "ab" * 16, d._last_counter + 1, 3, 80))
+    d.handle_line("NO_MATCH")
+    assert d.identify_status()["slot"] == 3 and d._ser.written == [b"STOP\n"] * 2
+
+
+def test_identify_cancel_during_verification():
+    d = identifying()
+    barrier = threading.Barrier(2, timeout=2)
+    verify = protocol.verify_ev
+
+    def delayed(*args):
+        barrier.wait()
+        barrier.wait()
+        return verify(*args)
+
+    with mock.patch.object(protocol, "verify_ev", delayed):
+        worker = threading.Thread(target=d.handle_line, args=(VECTORS["ev_line"],))
+        worker.start()
+        barrier.wait()
+        assert d.identify("cancel", IDENTIFY_ID)
+        assert d.identify("start", IDENTIFY_ID)
+        barrier.wait()
+        worker.join(2)
+    assert d._ser.written == [b"STOP\n"] and d.identify_status()["state"] == "waiting"
+
+
 def test_status_exposes_only_the_effective_board_account():
     d = make_daemon()
     d.serial_number = "Mixed-board_07.A"
@@ -206,7 +374,7 @@ def test_status_exposes_only_the_effective_board_account():
          mock.patch.object(daemon.webui, "_load_labels", return_value={}):
         snapshot = api_get(d, "/api/status")
     assert snapshot.get("board_serial") == d.serial_number
-    assert set(snapshot) - set(d.state) == {"board_serial", "slots", "health", "last_update_check"}
+    assert set(snapshot) - set(d.state) == {"board_serial", "slots", "health", "last_update_check", "diagnostics"}
     assert "board_serial" not in d.state and not d._ser.written
 
 
