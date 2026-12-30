@@ -236,8 +236,19 @@ class Agent:
     def _unload(self, before: Inspection) -> None:
         if before.runtime != 'unloaded':
             result = self._call('bootout', self.target)
-            if result.returncode != 0 or self._runtime().runtime != 'unloaded':
-                raise AgentError("Couldn't verify helper unload. The login file was kept.")
+            # bootout may return while the process is still terminating. Only
+            # an explicit missing-service response permits removing the file.
+            if result.returncode == 0:
+                deadline = time.monotonic() + 4
+                while True:
+                    job = self._runtime()
+                    if job.runtime == 'unloaded':
+                        return
+                    if (time.monotonic() >= deadline or
+                            (job.identity and before.identity and job.identity != before.identity)):
+                        break
+                    time.sleep(0.1)
+            raise AgentError("Couldn't verify helper unload. The login file was kept.")
 
     def _remove(self, before: Inspection) -> Inspection:
         self._unload(before)
@@ -291,14 +302,17 @@ class Agent:
             result = self._call('bootstrap', self.domain, str(self.plist))
             if result.returncode != 0:
                 raise AgentError("The login file was saved, but the helper didn't start.")
-            for attempt in range(5 if switch else 1):
-                if attempt:
-                    time.sleep(0.1)
+            # Never repeat a mutation. launchd can briefly report absent or
+            # starting before publishing the running process and its arguments.
+            deadline = time.monotonic() + 5
+            while True:
                 after = self.inspect()
-                if (not after.safe or after.plist != current or after.owner != owner
-                        or after.port != pin or after.runtime == 'unknown'
+                if (not after.safe or after.plist != current or after.owner != owner or after.port != pin
                         or (switch and after.retained != before.retained)):
                     break
                 if after.runtime == 'running':
                     return
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.1)
             raise AgentError('Startup only partially changed. Check status again.')

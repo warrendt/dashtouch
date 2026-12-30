@@ -5,7 +5,7 @@ struct StartupSection: View {
     let hint: Bool?
 
     private var guidance: String {
-        if model.snapshot == nil { return "Choose Check Status to inspect the helper before changing startup." }
+        if model.snapshot == nil { return "Choose Check Status to see which helper is running. If Python appears in the Dock, switch to the built-in helper here." }
         if model.snapshot?.owner == .foreign {
             return "Another job uses this helper’s name. Dashtouch won’t change it. Check its source in Login Items."
         }
@@ -55,7 +55,8 @@ struct StartupSection: View {
             }
             if model.snapshot?.owner == .checkout {
                 if model.canSwitch {
-                    Button("Switch to the built-in helper", action: model.reviewSwitch)
+                    Button("Switch to the built-in helper…", action: model.reviewSwitch)
+                        .buttonStyle(.borderedProminent)
                 }
             } else if model.snapshot?.owner != .foreign {
                 Toggle("Start helper at login", isOn: Binding(

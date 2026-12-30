@@ -60,12 +60,13 @@ enum StartupChange: Equatable {
 }
 
 enum StartupResult: Equatable {
-    case switched, switchFailed
+    case switched, switchReconciled, switchFailed
     case enabled, disabled, changed, unavailable, partial, unverified, appChanged, appFailed, appApproval
 
     var message: String {
         switch self {
         case .switched: "Built-in helper running. Startup is on."
+        case .switchReconciled: "The switch reported an error. The built-in helper is now running and set to start at login. Check the board connection."
         case .switchFailed: "Couldn’t verify the switch. Check Status and review the helper and login settings before making another change."
         case .enabled: "Helper running. Startup is on."
         case .disabled: "Helper unloaded. Startup is off."
@@ -219,8 +220,9 @@ enum StartupResult: Equatable {
                 snapshot = try? await service.inspect()
                 afterChange()
                 if switching {
-                    result = accepted && snapshot?.owner == .bundled && snapshot?.runtime == .running &&
-                        snapshot?.nextLogin == .on && snapshot?.pinned == reviewed.pinned ? .switched : .switchFailed
+                    let running = snapshot?.owner == .bundled && snapshot?.runtime == .running &&
+                        snapshot?.nextLogin == .on && snapshot?.pinned == reviewed.pinned
+                    result = running ? (accepted ? .switched : .switchReconciled) : .switchFailed
                     return
                 }
                 guard let observed = snapshot, observed.runtime != .unknown, observed.nextLogin != .unknown else {

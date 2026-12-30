@@ -65,6 +65,11 @@ class Service:
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
+    # Advance only the agent's launchd observation clock, never the test runner.
+    from types import SimpleNamespace
+    ticks = iter(range(1000))
+    monkeypatch.setattr(cli.agent, 'time', SimpleNamespace(monotonic=lambda: next(ticks) / 5,
+                                                         sleep=lambda _: None))
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv(KEY, raising=False)
     library = tmp_path / 'Library'
@@ -312,6 +317,23 @@ def test_switch_waits_without_rebootstrapping(checkout, service, monkeypatch, ca
     monkeypatch.setattr(cli.subprocess, 'run', delayed)
     assert switch(monkeypatch, '--expect-revision', revision) == 0
     assert service.calls.count('bootstrap') == 1
+
+
+def test_switch_waits_for_both_launchd_transitions(checkout, service, monkeypatch, capsys):
+    revision = status(capsys)['revision']
+    transitions = []
+    def delayed(cmd, **kw):
+        if cmd[1] == 'bootout':
+            transitions.extend(['terminating', 'running', 'absent'])
+        elif cmd[1] == 'bootstrap':
+            transitions.extend(['absent', 'starting', 'waiting', 'running'])
+        elif transitions:
+            service.state = transitions.pop(0)
+        return service.run(cmd, **kw)
+    monkeypatch.setattr(cli.subprocess, 'run', delayed)
+    assert switch(monkeypatch, '--expect-revision', revision) == 0
+    assert not transitions and service.calls.count('bootstrap') == service.calls.count('bootout') == 1
+    assert configured_port() == PORT
 
 
 def test_switch_detects_changed_pin_after_bootstrap(checkout, service, monkeypatch, capsys):

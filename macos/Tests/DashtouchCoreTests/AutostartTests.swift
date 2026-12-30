@@ -99,7 +99,12 @@ import XCTest
             }
             XCTAssertEqual(agent.calls, [.inspect, .inspect, .switchAgent, .inspect])
             XCTAssertEqual(model.snapshot, agent.state)
-            XCTAssertEqual(model.result, scenario == "success" ? .switched : .switchFailed, scenario)
+            let expected: StartupResult = switch scenario {
+            case "success": .switched
+            case "throw", "rejected": .switchReconciled
+            default: .switchFailed
+            }
+            XCTAssertEqual(model.result, expected, scenario)
             if scenario == "success" {
                 XCTAssertEqual(model.runtimeReading.value, "Loaded and running")
                 XCTAssertEqual(model.loginReading(hint: nil).value, "On at login")
