@@ -70,7 +70,7 @@ bundle() {
     metadata CFBundleIconFile AppIcon.icns
     metadata CFBundleIdentifier com.dashtouch.menubar
     metadata CFBundleShortVersionString 0.1.2
-    metadata CFBundleVersion 3
+    metadata CFBundleVersion 4
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 

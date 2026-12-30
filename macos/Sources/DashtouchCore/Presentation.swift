@@ -4,7 +4,7 @@ enum PairingAdvice {
     static let title = "This board isn't paired with this Mac"
     static let fix = "Plug in the paired board or see Advanced → Pair this board."
     static let message = title + ". " + fix
-    static let focus = "Unsupported window. Clear any partial input, then focus a supported secure login prompt."
+    static let focus = "Clear any partial input. Focus the unlock field in locked Passwords or a supported secure login prompt."
     static let timeout = "The helper timed out. Check the connection and try again."
     static let credentials = "Keychain unavailable. Check access and setup on this Mac."
 }

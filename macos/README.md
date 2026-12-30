@@ -47,7 +47,7 @@ The app checks the pause while editing and requests renewal every 25 seconds. Sa
 
 **Pairing and typing are separate checks.** Enrolment stores a template on the sensor. A verified signed match confirms pairing for the current connection. A rejected signature shows “This board isn't paired with this Mac”. Plug in the paired board or open **Advanced → Pair this board** for the development-toolchain steps. Replacing a pairing rotates this Mac's key before the build. A timeout alone does not establish a mismatch.
 
-**Unsupported window** means the helper refused to type. Use Identify to test a finger without typing. For an unlock test, use a supported secure login prompt. If you see an invalid status response, check the current helper in General and refresh. Do not rotate a key to resolve a focus or transport error.
+**Unsupported window** means the helper refused to type. Use Identify to test a finger without typing. For an unlock test, focus the unlock field in the locked Apple Passwords app or a supported secure login prompt. The gate checks secure input and the foreground process, not the specific field. If you see an invalid status response, check the current helper in General and refresh. Do not rotate a key to resolve a focus or transport error.
 
 **Device** shows the ring, its status colours and firmware settings. Choose Off or one of seven idle colours, then Steady or Breathing. There is no separate brightness setting. Review changes to automatic Return and confirm each change. The app checks for the new value after sending it. Change the sensor pin orientation only to match the wiring; power-cycle afterwards.
 

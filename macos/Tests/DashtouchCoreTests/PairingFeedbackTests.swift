@@ -54,6 +54,7 @@ private func mismatch(_ id: UUID? = nil, legacy: Bool = false) throws -> StatusS
         let supported = Fixtures.snapshot(denial: "unsupported_focus")
         XCTAssertFalse(supported.unpaired)
         XCTAssertEqual(supported.detail, PairingAdvice.focus)
+        XCTAssertTrue(Fixtures.card(supported).subtitle.contains("locked Passwords"))
     }
 
     func testNonJSONAndHTTPFailuresHideOldPairingUntilRecovery() async throws {

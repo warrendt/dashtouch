@@ -228,7 +228,7 @@ final class EvidenceTests: XCTestCase {
 
     @MainActor func testPasswordAppearances() async throws {
         let store = StatusStore(fetch: { throw CancellationError() })
-        let version = AppVersion(version: "0.1.2", build: "3")
+        let version = AppVersion(version: "0.1.2", build: "4")
         let pane = SettingsPane.password
         func capture(_ model: PasswordModel, _ state: String) throws {
             let form = SettingsContent(pane: pane, store: store, version: version, password: model,
@@ -292,7 +292,7 @@ final class EvidenceTests: XCTestCase {
         store.refresh()
         await store.request?.value
         for pane in SettingsPane.allCases where pane != .password && pane != .fingers {
-            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.2", build: "3"),
+            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.2", build: "4"),
                                        password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
             try Offscreen.capture(view, name: "settings-\(pane.rawValue.lowercased())",
                                   width: UI.settingsWidth, height: pane.height)
