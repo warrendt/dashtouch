@@ -163,8 +163,13 @@ def _make_handler(daemon, token):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # The caller cancelled or timed out. Don't log payloads or
+                # try to send an HTML error on a partially written response.
+                self.close_connection = True
 
         def _static(self, name, ctype):
             try:

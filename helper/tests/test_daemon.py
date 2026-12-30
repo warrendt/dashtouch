@@ -1169,7 +1169,7 @@ def test_health_picks_up_a_repaired_keychain_without_a_restart():
     with mock.patch.object(daemon.keychain, "get_pairing_key", return_value=KEY), \
          mock.patch.object(daemon.keychain, "get_password", return_value="pw123"):
         rows = {r["id"]: r for r in d.health()}
-    assert rows["pairing"]["state"] == "ok"
+    assert rows["pairing"]["state"] == "warn" and not rows["pairing"]["verified"]
     assert rows["password"]["state"] == "ok"
 
 

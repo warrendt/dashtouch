@@ -5,6 +5,8 @@ boards can pair with one Mac without colliding.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import subprocess
 
 SERVICE_PASSWORD = "DashboardTouch"
@@ -32,12 +34,28 @@ class KeychainError(Exception):
     pass
 
 
+_read_timeout = ContextVar('keychain_read_timeout', default=None)
+
+
+@contextmanager
+def bounded_reads():
+    """Limit background lookups, not interactive setup or write verification."""
+    token = _read_timeout.set(0.75)
+    try:
+        yield
+    finally:
+        _read_timeout.reset(token)
+
+
 def _run(args: list[str], input_value: str | None = None,
          detach_tty: bool = False) -> str:
     try:
         return subprocess.run(args, check=True, capture_output=True,
                               text=True, input=input_value,
-                              start_new_session=detach_tty).stdout
+                              start_new_session=detach_tty,
+                              timeout=_read_timeout.get() if args[1] == 'find-generic-password' else None).stdout
+    except (subprocess.TimeoutExpired, OSError) as e:
+        raise KeychainError('Keychain unavailable') from e
     except subprocess.CalledProcessError as e:
         raise KeychainError(f"{args[1]} failed: {e.stderr.strip()}") from e
 

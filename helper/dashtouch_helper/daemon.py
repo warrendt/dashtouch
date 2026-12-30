@@ -49,6 +49,7 @@ class Daemon:
         self._identify_deadline = 0.0
         self._legacy_typing_until = 0.0
         self._touch_inflight = False
+        self._touch_started = None
         self._discard_ev = False
         self._pending = None
         # Tolerant: a fresh checkout (or a setup that never finished) has
@@ -73,7 +74,7 @@ class Daemon:
         self.last_update_check = None
         self.state = {"connected": False, "identify": None, "last_line": "", "sensor": "unknown",
                       "fw": "unknown", "enroll_stage": "", "cap": "",
-                      "slots_used": [], "event_seq": 0, "hmac_failures": 0,
+                      "slots_used": [], "event_seq": 0, "hmac_failures": 0, "pairing_issue": None,
                       "last_match": None, "match_denial": None, "gate": False,
                       # None until a SETTINGS_OK reply is seen — the page
                       # renders "reading…" (or, if it never arrives, an
@@ -141,9 +142,15 @@ class Daemon:
         rather than silently trusting a stale cached secret. Returns
         True if both values are available after the call.
         """
-        with self._credentials_lock:
+        # A status poll must not queue behind other slow Keychain calls.
+        if not self._credentials_lock.acquire(timeout=0.1):
+            return False
+        try:
             return self._refresh_locked()
+        finally:
+            self._credentials_lock.release()
 
+    @keychain.bounded_reads()
     def _refresh_locked(self):
         now = time.time()
         if self._creds_loaded_at and now - self._creds_loaded_at < self._CREDENTIAL_TTL:
@@ -157,6 +164,7 @@ class Daemon:
         except keychain.KeychainError:
             self.pairing_key = None
             self._password = None
+            self._pairing_confirmed = False
         self._creds_loaded_at = now
         return self.pairing_key is not None and self._password is not None
 
@@ -166,6 +174,7 @@ class Daemon:
             return
         self.state.update(last_match=None, match_denial=reason)
         self.log_event("helper", f"Typing blocked: {reason}")
+        print(f"Typing blocked: {reason}", flush=True)
 
     def _end_identify_locked(self):
         # Firmware emits TOUCH then EV. A queued EV still belongs to the old
@@ -176,6 +185,9 @@ class Daemon:
 
     def _reset_identify_locked(self):
         self._end_identify_locked()
+        self._touch_started = None
+        self._pairing_confirmed = False
+        self.state.update(hmac_failures=0, pairing_issue=None)
         self._identify_stop = False
         self._touch_inflight = self._discard_ev = False
         self._legacy_typing_until = 0.0
@@ -243,6 +255,19 @@ class Daemon:
     def _paused(self):
         return self._pause_requested or self.state["paused"]
 
+    def _refuse_locked(self, reason, session=None):
+        """Close only a real TOUCH exchange. Never send a typing reply on failure."""
+        if (session and session is self.state['identify'] and session['state'] == 'waiting'):
+            self.state['identify'] = dict(session, state=reason)
+        if reason == 'unpaired':
+            self._pairing_confirmed = False
+            self.state['pairing_issue'] = 'mismatch'
+        self._deny(reason)
+        if self._touch_inflight:
+            self._touch_inflight = False
+            self._write_locked('STOP')
+
+    @keychain.bounded_reads()
     def _match(self, line):
         with self._write_lock:
             epoch = self._write_epoch
@@ -250,49 +275,70 @@ class Daemon:
             discard = self._discard_ev
             self._pending = None
             self.state["last_match"] = None
+            started = self._touch_started if self._touch_inflight else None
+        # Leave headroom inside the firmware's three-second initial deadline.
+        def late():
+            return started is not None and self._clock() - started >= 2.5
+
+        def refuse(reason):
+            with self._write_lock:
+                self._refuse_locked(reason, session)
+
         # Identify only needs the pairing key. Never obtain a password for a scan.
-        with self._credentials_lock:
+        if not self._credentials_lock.acquire(timeout=0.25):
+            return refuse('credentials')
+        try:
             if session or discard:
                 try:
                     key = (self.pairing_key if self.pairing_key and self._creds_loaded_at and
                            time.time() - self._creds_loaded_at < self._CREDENTIAL_TTL else
                            keychain.get_pairing_key(self.serial_number))
                 except keychain.KeychainError:
-                    return
+                    return refuse('credentials')
             elif not self._refresh_locked():
                 self.log_event("helper", "Mac-side setup is incomplete — run ./setup")
-                return
+                return refuse('credentials')
             else:
                 key, password = self.pairing_key, self._password
+        finally:
+            self._credentials_lock.release()
         try:
             ev = protocol.verify_ev(key, line, self._last_counter)
         except protocol.ProtocolError as exc:
             if exc.code == "hmac":
-                self.state["hmac_failures"] += 1
-                self.log_event("helper", "Pairing check failed")
+                with self._write_lock:
+                    self.state["hmac_failures"] += 1
+                    self.log_event("helper", "Pairing check failed")
+                    self._refuse_locked('unpaired', session)
             return
         with self._write_lock:
             self._last_counter = ev.counter
             self._pairing_confirmed = self.pairing_key == key
+            self.state.update(hmac_failures=0, pairing_issue=None)
             self._expire_identify_locked()
-            self._touch_inflight = False
+            if late():
+                return self._refuse_locked('timeout', session)
             if discard or session or epoch != self._write_epoch:
                 if (not discard and session and session is self.state["identify"]
                         and session["state"] == "waiting" and 1 <= ev.slot <= 200):
                     self.state["identify"] = dict(session, state="matched", slot=ev.slot)
                 self._identify_stop = self._write_locked("STOP") and bool(session or discard)
+                self._touch_inflight = False
                 return
             self.state.update(last_match=None, match_denial=None)
         if self._paused():
-            return self._deny("paused")
+            return refuse("paused")
         identity, reason = safety_gate.sample(self._probe)
         if reason or self._paused():
-            return self._deny(reason or "paused")
+            return refuse(reason or "paused")
         reply = protocol.encrypt_password(key, ev.nonce, password)
         _, reason = safety_gate.sample(self._probe, identity)
         with self._write_lock:
+            if late():
+                return self._refuse_locked('timeout')
             if reason or self._paused() or epoch != self._write_epoch:
-                return self._deny(reason or ("paused" if self._paused() else "stopped"))
+                return self._refuse_locked(reason or ("paused" if self._paused() else "stopped"))
+            self._touch_inflight = False
             deadline = self._clock() + 5.0
             if not self._write_locked(reply):
                 return self._deny("stopped")
@@ -357,6 +403,7 @@ class Daemon:
                 self._expire_identify_locked()
                 session = self.state["identify"]
                 self._touch_inflight = line == "TOUCH"
+                self._touch_started = self._clock() if self._touch_inflight else None
                 if self._touch_inflight:
                     self._discard_ev = crossed_boundary
                 elif not crossed_boundary and session and session["state"] == "waiting":
@@ -364,6 +411,13 @@ class Daemon:
         elif line == "TYPED" or line.startswith("ERR "):
             with self._write_lock:
                 self._legacy_typing_until = 0.0
+                if line == 'ERR helper_timeout' and self._touch_inflight and not self.state['match_denial']:
+                    # A missing/invalid frame is inconclusive, unlike a rejected signature.
+                    self._touch_inflight = False
+                    if self.state['pairing_issue'] != 'mismatch':
+                        self.state['pairing_issue'] = 'timeout'
+                    self._refuse_locked('timeout', self.state['identify'])
+                self._touch_inflight = False
         # Never echo unknown serial payloads into launchd, history or status.
         if line.startswith("ENROLL_FAIL"):
             line = "ENROLL_FAIL"
@@ -583,17 +637,18 @@ class Daemon:
             "fix": "help-rotate",
         })
 
-        n = self.state["hmac_failures"]
-        if n > 0:
+        if self.state['pairing_issue'] == 'mismatch':
             pairing_ok = False
             pairing_state = "bad"
-            pairing_detail = f"{n} rejected signatures — the gadget and this Mac disagree"
-        elif self.pairing_key is not None:
-            pairing_ok, pairing_state = True, "ok"
-            pairing_detail = ("Paired" if connected and self._pairing_confirmed else
-                              "Key configured · waiting for a verified match")
+            pairing_detail = "This board isn't paired with this Mac. Pair it or plug in the paired board."
+        elif self.pairing_key is None:
+            pairing_ok, pairing_state, pairing_detail = False, 'bad', 'Key unavailable'
+        elif self.state['pairing_issue'] == 'timeout':
+            pairing_ok, pairing_state, pairing_detail = None, 'warn', 'Match timed out. Check the helper and retry.'
+        elif connected and self._pairing_confirmed:
+            pairing_ok, pairing_state, pairing_detail = True, 'ok', 'Paired'
         else:
-            pairing_ok, pairing_state, pairing_detail = False, "bad", "Key missing"
+            pairing_ok, pairing_state, pairing_detail = None, 'warn', 'Key configured · waiting for a verified match'
         rows.append({
             "id": "pairing",
             "label": "Pairing",
@@ -702,7 +757,7 @@ class Daemon:
             try:
                 with self._write_lock:
                     self._ser = serial_link.open_port(port)
-                print(f"helper listening on {port}")
+                print(f"helper listening on {port}", flush=True)
                 self.log_event("helper", f"helper listening on {port}")
                 self._on_connect()
                 while True:

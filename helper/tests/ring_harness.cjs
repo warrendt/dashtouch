@@ -18,6 +18,7 @@ assert.match(labels[4], /reach your Mac/);
 assert.match(labels[5], /stopped/i);
 assert.match(labels[6], /Reading/);
 const blocked = snapshots[2];
+assert.match(page.computeRingState({...blocked, pairing_issue: 'mismatch'}).label, /isn't paired with this Mac/);
 for (const [match_denial, pattern] of [['paused', /paused/i], ['unsupported_focus', /supported/i],
     ['unavailable', /verify/i], ['stopped', /stopped/i]]) {
   const state = page.computeRingState({...blocked, match_denial});

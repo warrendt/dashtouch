@@ -27,7 +27,7 @@ service `DashboardTouch-pairing`, account = board serial. Device copy:
 | `CHECK <challenge>` | request a fresh foreground check for one output step (see below) |
 | `TYPED` | password typed and wiped |
 | `ERR typing_stopped` | interrupted output; earlier characters may have been sent |
-| `ERR helper_timeout` | no valid `PW` within 3000 ms of `EV` |
+| `ERR helper_timeout` | initial reply deadline expired (3000 ms after `EV`); not proof of a pairing failure |
 | `ERR bad_response` | `PW` present but failed to decrypt/authenticate |
 | `PONG`, `STATUS_OK ...`, `ENROLL_*`, `DELETE_*` | replies to host commands |
 | `PAUSE_OK 0` | *also* sent unsolicited — never in reply to any host command — the instant the 90s auto-resume fires; see Pause below |
@@ -63,9 +63,14 @@ where `canonical` is the exact line content before the hmac field:
 ## Output checkpoints (`gate=1`)
 
 The helper consumes each authenticated event counter even if local policy
-refuses it. Without secure input and a recognised foreground process it
-withholds `PW`. A subsequent `ERR helper_timeout` is expected in this case.
-Use the local denial reason to distinguish this from a missing helper.
+refuses it. `TOUCH` announces a match; the following `EV` is the signed
+request. On a rejected signature or an unsafe destination the helper answers
+the pending exchange with `STOP`, never `PW`. The board acknowledges this as
+`ERR typing_stopped`. `match_denial` preserves the reason. Older helpers can
+remain silent instead, so their timeouts alone do not prove a key mismatch.
+Identify reports `unpaired` for a rejected signature, `timeout` for a missed
+response, or `credentials` if the local key is unavailable. Only a valid
+signed event verifies pairing for the current connection.
 
 After accepting a reply the updated board waits for approval **before** the
 first chunk, every subsequent chunk (at most two printable ASCII bytes each)

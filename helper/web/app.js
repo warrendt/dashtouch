@@ -287,6 +287,13 @@ function computeRingState(s) {
 
   if (!s.connected) return {cls: "ring--dark", label: "Not connected"};
   if (s.sensor === "fail") return {cls: "ring--boot-fail", label: "Sensor not talking"};
+  if (s.pairing_issue === "mismatch" || s.match_denial === "unpaired") {
+    return {cls: "ring--fail", label: "This board isn't paired with this Mac. Pair it or plug in the paired board."};
+  }
+  if (s.match_denial === "credentials") return {cls: "ring--fail", label: "Keychain unavailable. Check setup on your Mac."};
+  if (s.match_denial === "timeout" && s.last_line === "ERR helper_timeout") {
+    return {cls: "ring--helper", label: "Couldn't reach your Mac in time. Check the helper and try again."};
+  }
 
   if (s.match_denial || s.last_line === "ERR typing_stopped") {
     flashCls = null;
