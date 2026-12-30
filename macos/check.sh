@@ -69,8 +69,8 @@ bundle() {
     metadata CFBundleExecutable Dashtouch
     metadata CFBundleIconFile AppIcon.icns
     metadata CFBundleIdentifier com.dashtouch.menubar
-    metadata CFBundleShortVersionString 0.1.1
-    metadata CFBundleVersion 2
+    metadata CFBundleShortVersionString 0.1.2
+    metadata CFBundleVersion 3
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 
@@ -108,7 +108,7 @@ bundle() {
     (
         cd "$DASHTOUCH_EVIDENCE"
         set --
-        for state in checking fresh refreshing disconnected ambiguous unknown fault reboot paused denied legacy unavailable stale; do
+        for state in checking fresh refreshing disconnected ambiguous unknown fault reboot paused denied legacy unavailable stale unpaired unsupported-focus invalid-response; do
             set -- "$@" "status-$state-light.png" "status-$state-dark.png"
         done
         for pane in general device advanced about; do
@@ -127,6 +127,9 @@ bundle() {
             set -- "$@" "app-login-$state-light.png" "app-login-$state-dark.png"
         done
         set -- "$@" ring-light.png ring-dark.png support-light.png support-dark.png
+        for state in checkup identify fingers; do
+            set -- "$@" "unpaired-$state-light.png" "unpaired-$state-dark.png"
+        done
         for image do
             [ -f "$image" ] && [ -s "$image" ] && [ ! -L "$image" ] || { echo "Invalid capture: $image" >&2; exit 1; }
             output_file "$out/renders/$image"

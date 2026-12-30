@@ -1,7 +1,7 @@
 {
   "_comment": "version must stay in sync with dashtouch_helper.__version__ (helper/dashtouch_helper/__init__.py) — a git pull changes __version__; this file is what a release publishes.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "security": false,
-  "headline": "Switch to the built-in helper, identify a finger and adjust the ring from Settings.",
+  "headline": "Distinguish an unpaired board from blocked typing and verify helper startup after switching.",
   "url": "https://github.com/anildash/dashtouch"
 }
