@@ -5,6 +5,20 @@ import pytest
 from dashtouch_helper import safety_gate as gate
 
 
+PASSWORDS = "/System/Applications/Passwords.app/Contents/MacOS/Passwords"
+
+
+def test_passwords_unlock_requires_exact_front_process_and_two_secure_samples():
+    focused = (True, 42, PASSWORDS)
+    assert gate.sample(lambda: focused) == ((42, PASSWORDS), None)
+    for wrong in [PASSWORDS.replace('/System/', '/'), PASSWORDS + 'Helper',
+                  '/System/Library/PrivateFrameworks/LocalAuthenticationUI.framework/Versions/A/'
+                  'XPCServices/LocalAuthenticationRemoteService.xpc/Contents/MacOS/LocalAuthenticationRemoteService']:
+        assert gate.sample(lambda: (True, 42, wrong)) == (None, 'unsupported_focus')
+    assert gate.sample(Mock(side_effect=[focused, (False, 42, PASSWORDS)])) == (None, 'secure_input_off')
+    assert gate.sample(Mock(side_effect=[focused, (True, 43, PASSWORDS)])) == (None, 'stopped')
+
+
 @pytest.mark.parametrize("path", sorted(gate.ALLOWED))
 @pytest.mark.parametrize("secure", [True, False])
 def test_exact_surface_requires_secure_input(path, secure):

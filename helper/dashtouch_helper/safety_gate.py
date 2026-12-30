@@ -4,6 +4,9 @@ from functools import cache
 
 
 ALLOWED = frozenset({
+    # Passwords hosts the locked-window prompt. Its authentication XPC
+    # service is not the foreground application and is not a destination.
+    "/System/Applications/Passwords.app/Contents/MacOS/Passwords",
     "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
     "/System/Library/CoreServices/AuthorizationPromptService.app/Contents/MacOS/AuthorizationPromptService",
     "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow",

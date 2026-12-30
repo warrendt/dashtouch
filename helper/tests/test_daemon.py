@@ -83,6 +83,28 @@ CHECK = "CHECK " + bytes(range(16, 32)).hex()
 NEXT = "CHECK " + "aa" * 16
 
 
+@pytest.mark.parametrize('change', ['pid', 'path', 'insecure'])
+def test_passwords_unlock_rechecks_before_every_chunk_and_return(change):
+    # Synthetic session and fixture key only. Even another approved process
+    # cannot take over the original Passwords match.
+    d = make_daemon()
+    path = '/System/Applications/Passwords.app/Contents/MacOS/Passwords'
+    d._probe = lambda: (True, 42, path)
+    d.handle_line('STATUS_OK gate=1 paused=0')
+    d.handle_line('TOUCH')
+    d.handle_line(VECTORS['ev_line'])
+    assert d._ser.written[-1].startswith(b'PW ')
+    d.handle_line(CHECK)
+    assert d._ser.written[-1].startswith(b'CONTINUE ')
+    d._probe = lambda: (change != 'insecure', 43 if change == 'pid' else 42,
+                        TERMINAL if change == 'path' else path)
+    d.handle_line(NEXT)
+    assert d._pending is None and d._ser.written[-1] == b'STOP\n'
+    d._probe = lambda: (True, 42, path)
+    d.handle_line('CHECK ' + 'bb' * 16)
+    assert d._ser.written[-1] == b'STOP\n'
+
+
 def pending():
     d = make_daemon()
     d._clock = mock.Mock(return_value=1.)

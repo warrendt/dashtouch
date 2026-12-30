@@ -8,8 +8,8 @@ typing it into the wrong field. It does not eliminate that risk.**
 The helper verifies the fingerprint event and checks two things before it
 replies: macOS secure input must be on, and the frontmost process must be
 one it recognises. The list is deliberately short: the system login window,
-SecurityAgent, AuthorizationPromptService, the screen saver and Apple's
-Terminal. It checks the system executable path, not the window title. An
+SecurityAgent, AuthorizationPromptService, the screen saver, Apple Passwords
+and Apple's Terminal. It checks the system executable path, not the window title. An
 unknown app, a failed check or a pause blocks typing. If the helper isn't
 running in your session, it can't help with a prompt, including FileVault
 before login.
@@ -21,6 +21,12 @@ the next character. **Apple Terminal is the clearest example.** Its
 can be on at an ordinary shell prompt or in a remote session. The helper
 can't tell either one from a local `sudo` prompt. Check the prompt yourself.
 Switching tabs, windows or fields in the same process can go unnoticed.
+
+For Passwords, use the unlock field in the locked app. The foreground host
+is `/System/Applications/Passwords.app/Contents/MacOS/Passwords`. The helper
+does not allow a separate authentication service on its behalf. It checks
+the host process and secure input, not the lock state or the control's value.
+Other secure fields in the same app can also satisfy those process checks.
 
 ## What happens if focus changes
 
