@@ -1,5 +1,14 @@
 import Foundation
 
+enum PairingAdvice {
+    static let title = "This board isn't paired with this Mac"
+    static let fix = "Plug in the paired board or see Advanced → Pair this board."
+    static let message = title + ". " + fix
+    static let focus = "Unsupported window. Clear any partial input, then focus a supported secure login prompt."
+    static let timeout = "The helper timed out. Check the connection and try again."
+    static let credentials = "Keychain unavailable. Check access and setup on this Mac."
+}
+
 extension StatusSnapshot {
     var enrolledReading: Reading {
         guard connected, !portProblem, let fingers else {
@@ -30,6 +39,7 @@ extension StatusSnapshot {
             Reading(name: "Typing", value: value, condition: condition)
         }
         guard connected, !portProblem else { return result("Unavailable", .neutral) }
+        if unpaired { return result("Not paired", .problem) }
         if paused { return result("Paused", .paused) }
         if let denial {
             let reason = switch denial {
@@ -38,6 +48,8 @@ extension StatusSnapshot {
             case "unavailable": "Focus unverified"
             case "paused": "Blocked while paused"
             case "stopped": "Interrupted"
+            case "credentials": "Keychain unavailable"
+            case "timeout": "Response timed out"
             default: "Last attempt blocked"
             }
             return result(reason, .warning)
@@ -48,7 +60,11 @@ extension StatusSnapshot {
     var detail: String {
         if portProblem { return "Connect just one board, then refresh." }
         if !connected { return "Connect the board, then refresh." }
+        if unpaired { return PairingAdvice.message }
         if paused { return "Matching is paused while you edit a name." }
+        if denial == "unsupported_focus" { return PairingAdvice.focus }
+        if denial == "credentials" { return PairingAdvice.credentials }
+        if denial == "timeout" { return PairingAdvice.timeout }
         if denial != nil { return "Check focus and clear any partial input." }
         if rebootRequired || sensorState == "warn" { return "Reconnect power to check the sensor." }
         if sensorReading.condition == .problem { return "Check the sensor wiring, then refresh." }
@@ -86,7 +102,11 @@ extension StatusStore {
     var loginHint: Bool? { failed ? nil : snapshot?.loginPlistPresent }
 
     var reading: CardReading {
-        let card = CardReading.make(snapshot: snapshot, checked: lastSuccess, refreshing: isRefreshing, failed: failed)
+        var card = CardReading.make(snapshot: snapshot, checked: lastSuccess, refreshing: isRefreshing, failed: failed)
+        if invalidStatus {
+            card = CardReading(state: .unavailable, badge: "Check helper", subtitle: HelperResponseError.guidance,
+                               rows: [], checked: nil, refreshing: isRefreshing, failed: true)
+        }
         guard !card.rows.isEmpty || startup.snapshot != nil || startup.applying else { return card }
         let rows = card.rows + [startup.loginReading(hint: loginHint)]
         if startup.applying {

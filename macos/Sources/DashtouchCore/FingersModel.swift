@@ -22,7 +22,7 @@ enum FingerIntent: Equatable {
 }
 
 enum FingerResult: Error, Equatable {
-    case matched(FingerSlot), noMatch, expired
+    case matched(FingerSlot), noMatch, expired, unpaired, responseTimeout, credentials
     case enrolled, deleted, renamed, cancelled, failure, timeout, disconnected, uncertain, changed
     case pauseFailed, pauseLost, releaseUnknown
 }
@@ -53,7 +53,8 @@ enum FingerPhase: Equatable {
         matchedSlot.map { "Matched slot \($0.id): \($0.label ?? "Unnamed")" }
     }
     var identifyGuidance: String? {
-        index?.identify == .unsupported ? "To use Identify, choose General → Check Status and switch to the built-in helper." : nil
+        if !store.failed, store.snapshot?.unpaired == true { return PairingAdvice.message }
+        return index?.identify == .unsupported ? "To use Identify, choose General → Check Status and switch to the built-in helper." : nil
     }
     private var abandoned = false
     private(set) var stopping = false
@@ -350,12 +351,17 @@ enum FingerPhase: Equatable {
             previous = next
             switch inventory.identify {
             case .waiting(id):
+                // Earlier helpers record the failed signature but never end the wait.
+                if status.unpaired { return .unpaired }
                 phase = .waiting
                 try await sleep(min(.milliseconds(400), now().duration(to: deadline)))
             case .matched(id, let slot):
                 guard let row = inventory.slots.first(where: { $0.id == slot }) else { return .changed }
                 return .matched(row)
             case .noMatch(id): return .noMatch
+            case .unpaired(id): return .unpaired
+            case .timeout(id): return .responseTimeout
+            case .credentials(id): return .credentials
             case .idle: return .expired
             default: return .changed
             }

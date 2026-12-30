@@ -19,7 +19,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .disconnected: "Board not connected"
         case .sensor: "No purple light or sensor response"
         case .rotate: "Change a password or pairing key"
-        case .pairing: "Check pairing"
+        case .pairing: "Pair this board"
         case .autostart: "Start the helper at login"
         case .updates: "How update checks work"
         }
@@ -38,7 +38,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .rotate:
             "If a password was exposed, change it immediately in macOS System Settings. Then update the saved copy in Dashtouch → Password. This doesn’t change fingerprints or pairing.\n\nPairing key rotation is separate. Use the project’s pairing setup only when ready to reflash the intended board with the new key. Changing just the Mac’s key stops pairing."
         case .pairing:
-            "A local key doesn’t prove the board has the same key. Rejected signatures can mean the wrong board is connected or setup stopped before flashing. Verify the board and complete pairing setup on both sides. Test Board uses public test vectors and can’t confirm pairing."
+            "To keep your current pairing, plug in the board already paired with this Mac. Enrolling a finger doesn’t pair a board.\n\nTo replace the pairing, connect only the intended board to the Mac that will use it. The pairing key is built into the firmware. This app can’t change it over USB.\n\n1. Prepare the Dashtouch checkout, its virtual environment and Arduino CLI with the ESP32 core.\n2. From that checkout run .venv/bin/dashtouch pairing and confirm the reflash. This replaces this Mac’s key before building. The previous board will stop working here.\n3. After upload, reset the board, then use Fingers → Identify with an enrolled finger to verify pairing."
         case .autostart:
             "In General → Startup, click Check Status. Check the helper now and at next login separately. Enable helper startup there if needed. Opening the menu app at login is a separate setting."
         case .updates:

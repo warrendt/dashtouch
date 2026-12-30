@@ -4,6 +4,7 @@ struct FingersPane: View {
     let model: FingersModel
 
     private var hint: String {
+        if model.store.invalidStatus { return HelperResponseError.guidance }
         if model.store.failed { return "The helper is unavailable. Start it, then refresh." }
         guard let status = model.store.snapshot else { return "Checking the helper…" }
         if status.portProblem || !status.connected { return status.detail }
@@ -109,6 +110,9 @@ extension FingerResult {
         switch self {
         case .matched(let row): "Matched slot \(row.id): \(row.label ?? "Unnamed")"
         case .noMatch: "The sensor didn’t recognise this finger. Try Identify again with an enrolled finger."
+        case .unpaired: PairingAdvice.fix
+        case .responseTimeout: PairingAdvice.timeout
+        case .credentials: PairingAdvice.credentials
         case .expired: "Identify ended. Refresh and start Identify again."
         case .enrolled: "The board confirmed the new slot. You can name it now or later."
         case .deleted: "The refreshed slot list confirms this finger was deleted."
@@ -234,6 +238,9 @@ struct FingerSheet: View {
         let success = [.enrolled, .deleted, .renamed].contains(outcome)
         let heading = switch outcome {
         case .noMatch: "No match"
+        case .unpaired: PairingAdvice.title
+        case .responseTimeout: "No verified response"
+        case .credentials: "Check Keychain access"
         case .expired: "Identify ended"
         case .enrolled: "Finger enrolled"
         case .deleted: "Finger deleted"

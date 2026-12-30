@@ -9,7 +9,7 @@ private final class RefreshHarness {
 
     func makeStore() -> StatusStore {
         StatusStore(fetch: { try await self.fetch() }, now: { self.now }, wait: { duration in
-            XCTAssertEqual(duration, .seconds(5))
+            XCTAssertEqual(duration, .seconds(2))
             await withCheckedContinuation { self.ticks.append($0) }
         })
     }

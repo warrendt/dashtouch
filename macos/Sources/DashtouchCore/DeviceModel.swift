@@ -30,6 +30,9 @@ struct RingReading {
         guard status.connected, !status.portProblem else { return Self(colour: nil, label: status.deviceReading.value) }
         if status.rebootRequired { return Self(colour: .red, label: "Power cycle needed") }
         if status.sensor == "fail" { return Self(colour: .red, label: "Sensor not responding") }
+        if status.unpaired || status.denial == "unsupported_focus" || status.denial == "credentials" || status.denial == "timeout" {
+            return Self(colour: .yellow, label: status.detail)
+        }
         if status.denial != nil || status.device.last_line == "ERR typing_stopped" {
             return Self(colour: .red, label: "Typing stopped. Check focus and clear any partial input.")
         }

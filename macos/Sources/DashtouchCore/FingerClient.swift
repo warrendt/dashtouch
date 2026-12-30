@@ -33,6 +33,7 @@ enum FingerStage: Equatable, Sendable {
 
 enum IdentifyStatus: Equatable, Sendable, Decodable {
     case unsupported, idle, waiting(UUID), matched(UUID, Int), noMatch(UUID)
+    case unpaired(UUID), timeout(UUID), credentials(UUID)
 
     private enum Key: CodingKey { case id, state, slot }
     init(from decoder: Decoder) throws {
@@ -41,6 +42,9 @@ enum IdentifyStatus: Equatable, Sendable, Decodable {
         switch try fields.decode(String.self, forKey: .state) {
         case "waiting" where !fields.contains(.slot): self = .waiting(id)
         case "no_match" where !fields.contains(.slot): self = .noMatch(id)
+        case "unpaired" where !fields.contains(.slot): self = .unpaired(id)
+        case "timeout" where !fields.contains(.slot): self = .timeout(id)
+        case "credentials" where !fields.contains(.slot): self = .credentials(id)
         case "matched": self = .matched(id, try fields.decode(Int.self, forKey: .slot))
         default: throw BoardProblem.unavailable
         }

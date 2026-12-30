@@ -27,6 +27,13 @@ struct SupportView: View {
             .onChange(of: port) { report = nil; result = nil }
             .onChange(of: snapshot?.device.last_update_check) { report = nil }
             .onChange(of: snapshot?.identity) { result = nil }
+            if let snapshot, snapshot.unpaired {
+                Label(PairingAdvice.message, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let snapshot, snapshot.denial != nil {
+                SectionFooter(snapshot.detail)
+            }
+            Button("Pair this board…") { help = .pairing }
             if let snapshot, snapshot.connected, let version = snapshot.device.fw,
                version.range(of: #"^[A-Za-z0-9._-]{1,31}$"#, options: .regularExpression) != nil {
                 LabeledContent("Firmware", value: version)
@@ -44,7 +51,7 @@ struct SupportView: View {
                     }
                 }
             } else {
-                SectionFooter(store.failed ? "Helper unavailable. Check Startup in General, then recheck." : "No checkup results yet.")
+                SectionFooter(store.invalidStatus ? HelperResponseError.guidance : store.failed ? "Helper unavailable. Check Startup in General, then recheck." : "No checkup results yet.")
             }
             if let snapshot, snapshot.device.diagnostics {
                 HStack {
@@ -137,7 +144,8 @@ struct CheckupRow {
         case ("password", "ok"): "Saved in Keychain"
         case ("password", "bad"): "No saved password found"
         case ("pairing", "ok"): health.verified == true ? "A signed match verified this connection." : "Local key present. Board match not verified."
-        case ("pairing", "bad"): health.detail == "Key missing" ? "Local key missing" : "Pairing check failed. Verify both keys."
+        case ("pairing", "bad"): ["Key missing", "Key unavailable"].contains(health.detail) ? "Local key unavailable" : PairingAdvice.title
+        case ("pairing", "warn"): health.detail.hasPrefix("Match timed out") ? PairingAdvice.timeout : "Waiting for a verified match. Try Identify with an enrolled finger."
         case ("autostart", "ok"): "Startup file present. Check actual status in General."
         case ("autostart", "off"): "No startup file found. Check General for details."
         default: "No recognised result. Recheck or open Troubleshooting."
@@ -178,6 +186,9 @@ struct ActivityLine {
             case ("host", "STATUS"): message = "Helper requested status"
             case ("host", "SETTINGS"): message = "Helper requested settings"
             case ("helper", "Pairing check failed"): message = "Helper rejected pairing"
+            case ("helper", "Typing blocked: unsupported_focus"): message = "Typing blocked: unsupported window"
+            case ("helper", "Typing blocked: credentials"): message = "Keychain unavailable"
+            case ("helper", "Typing blocked: timeout"): message = "Response deadline missed"
             case ("helper", "port lost; waiting for the board to come back..."): message = "Helper lost connection"
             case ("web", "pause: set to True"): message = "Pause requested"
             case ("web", "pause: set to False"): message = "Resume requested"

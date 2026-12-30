@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class StatusStore {
-    static let pollSeconds = 5
+    static let pollSeconds = 2
     let startup: AutostartModel
     let deviceClient: StatusClient?
     var deviceBusy = false
@@ -11,6 +11,7 @@ final class StatusStore {
     private(set) var lastSuccess: Date?
     private(set) var isRefreshing = false
     private(set) var failed = false
+    private(set) var invalidStatus = false
 
     private let fetch: @Sendable () async throws -> StatusSnapshot
     private let now: @MainActor () -> Date
@@ -44,6 +45,7 @@ final class StatusStore {
         snapshot = reading
         lastSuccess = now()
         failed = false
+        invalidStatus = false
         onIdentity?(reading.identity)
     }
 
@@ -60,8 +62,11 @@ final class StatusStore {
         request = Task { [weak self, fetch, generation] in
             guard !Task.isCancelled else { return }
             let result: StatusSnapshot?
-            do { result = try await fetch() } catch { result = nil }
+            let invalid: Bool
+            do { result = try await fetch(); invalid = false }
+            catch { result = nil; invalid = error is HelperResponseError }
             guard let self, self.generation == generation else { return }
+            self.invalidStatus = invalid
             if let result {
                 self.snapshot = result
                 self.lastSuccess = self.now()

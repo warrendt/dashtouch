@@ -17,6 +17,11 @@ enum BoardProblem: Error, Equatable {
 
 typealias BoardIdentity = Result<BoardAccount, BoardProblem>
 
+enum HelperResponseError: Error {
+    case invalidStatus
+    static let guidance = "Invalid helper response. Check General → Check Status, then refresh."
+}
+
 struct StatusSnapshot: Decodable, Sendable, Equatable {
     let connected: Bool
     let portProblem: Bool
@@ -31,6 +36,8 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     var fingers: FingerInventory?
     var originPort: Int?
     var device = DeviceDetails()
+    var pairingIssue: String?
+    var unpaired: Bool { connected && !portProblem && (pairingIssue == "mismatch" || denial == "unpaired") }
     // The helper's health row is based on file existence, not registration.
     var loginPlistPresent: Bool?
 
@@ -64,6 +71,7 @@ extension StatusSnapshot {
         case rebootRequired = "fp_swap_reboot_required"
         case denial = "match_denial"
         case boardSerial = "board_serial"
+        case pairingIssue = "pairing_issue", failures = "hmac_failures"
     }
 
     init(from decoder: Decoder) throws {
@@ -76,7 +84,7 @@ extension StatusSnapshot {
         rebootRequired = try fields.decode(Bool.self, forKey: .rebootRequired)
         gate = fields.contains(.gate) ? try fields.decode(Bool.self, forKey: .gate) : false
         denial = try fields.decodeIfPresent(String.self, forKey: .denial).map { code in
-            let allowed = ["secure_input_off", "unsupported_focus", "unavailable", "paused", "stopped"]
+            let allowed = ["secure_input_off", "unsupported_focus", "unavailable", "paused", "stopped", "unpaired", "credentials", "timeout"]
             return allowed.contains(code) ? code : "unknown"
         }
         let health = try fields.decodeIfPresent([Health].self, forKey: .health) ?? []
@@ -92,6 +100,13 @@ extension StatusSnapshot {
         }
         fingers = try? FingerInventory(from: decoder)
         device = try DeviceDetails(from: decoder)
+        if fields.contains(.pairingIssue) {
+            let issue = try fields.decodeIfPresent(String.self, forKey: .pairingIssue)
+            if issue == "mismatch" || issue == "timeout" { pairingIssue = issue }
+        } else if (try fields.decodeIfPresent(Int.self, forKey: .failures) ?? 0) > 0 {
+            // 0.1.1 reports rejected signatures but leaves Identify waiting.
+            pairingIssue = "mismatch"
+        }
         if fields.contains(.boardSerial), try !fields.decodeNil(forKey: .boardSerial) {
             let serial = try? fields.decode(String.self, forKey: .boardSerial)
             boardSerial = serial.flatMap(BoardAccount.init)
@@ -112,6 +127,9 @@ struct StatusClient: Sendable {
     static func decode(_ data: Data) throws -> StatusSnapshot {
         var status = try JSONDecoder().decode(StatusSnapshot.self, from: data)
         let conflicts = try conflictingKeys(data)
+        if !conflicts.isDisjoint(with: ["pairing_issue", "hmac_failures", "match_denial"]) {
+            throw HelperResponseError.invalidStatus
+        }
         if !conflicts.isDisjoint(with: ["settings", "diagnostics", "health", "fw", "last_update_check"]) {
             status.device = DeviceDetails()
         }
@@ -195,7 +213,8 @@ struct StatusClient: Sendable {
 
     func fetch(port: Int) async throws -> StatusSnapshot {
         let (body, status) = try await transport(Self.request(port: port, path: "status"))
-        guard status == 200, var snapshot = try? Self.decode(body) else { throw URLError(.badServerResponse) }
+        guard status == 200, !body.isEmpty, body.count <= 512 * 1024,
+              var snapshot = try? Self.decode(body) else { throw HelperResponseError.invalidStatus }
         snapshot.originPort = port
         return snapshot
     }

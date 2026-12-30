@@ -6,7 +6,7 @@ The client re-reads the helper's published `~/.dashtouch/webui-url` before each 
 
 **“Chunk checks supported” is a firmware capability**, not evidence that a particular field has focus, that typing is permitted or that a login worked. An absent or false `gate` is shown as unconfirmed. See [typing limits](../docs/security.md).
 
-The app refreshes on launch, when opening the menu, every five seconds while the menu is visible, and on Refresh (⌘R). Device and Advanced refresh while selected. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
+The app refreshes on launch, when opening the menu, every two seconds while the menu is visible, and on Refresh (⌘R). Device and Advanced refresh while selected. Settings (⌘,) and About share one toolbar window. The selected pane survives closing the window until the app quits. Quit (⌘Q) ends only the menu app.
 
 ## Installing or updating on Apple Silicon
 
@@ -44,6 +44,10 @@ Only a confirmed operation starts a token-bearing session. It uses the existing 
 The app checks the pause while editing and requests renewal every 25 seconds. Saving, cancelling, losing app focus, leaving the pane, closing Settings and quitting all end the edit. An orderly quit waits up to eight seconds for pending work and cleanup. If the helper is unreachable or the board changes, the app cannot guarantee immediate resume. Re-check the status. Board firmware auto-resumes 90 seconds after the last successful pause refresh. See [the existing protocol](../docs/protocol.md#pause).
 
 ## Device and Advanced
+
+**Pairing and typing are separate checks.** Enrolment stores a template on the sensor. A verified signed match confirms pairing for the current connection. A rejected signature shows “This board isn't paired with this Mac”. Plug in the paired board or open **Advanced → Pair this board** for the development-toolchain steps. Replacing a pairing rotates this Mac's key before the build. A timeout alone does not establish a mismatch.
+
+**Unsupported window** means the helper refused to type. Use Identify to test a finger without typing. For an unlock test, use a supported secure login prompt. If you see an invalid status response, check the current helper in General and refresh. Do not rotate a key to resolve a focus or transport error.
 
 **Device** shows the ring, its status colours and firmware settings. Choose Off or one of seven idle colours, then Steady or Breathing. There is no separate brightness setting. Review changes to automatic Return and confirm each change. The app checks for the new value after sending it. Change the sensor pin orientation only to match the wiring; power-cycle afterwards.
 
