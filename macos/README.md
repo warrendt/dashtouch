@@ -45,6 +45,8 @@ The app checks the pause while editing and requests renewal every 25 seconds. Sa
 
 ## Device and Advanced
 
+**Automatic USB selection** uses the native ESP32-S3 VID/PID `303A:1001` and ignores unrelated USB serial devices and the known ROM debug interface. An explicit port pin takes priority. If you have several boards, first connect only the paired one and use **Fingers → Identify** with an enrolled finger. After a verified match, the helper saves a local routing hint scoped to that pairing. It follows the board across USB port changes. The menu and Checkup report when it selects a previously paired board. If there is no unique match, connect one at a time. A remembered USB identity does not authorise typing or verify a new session. The flash picker still requires you to choose the intended board.
+
 **Pairing and typing are separate checks.** Enrolment stores a template on the sensor. A verified signed match confirms pairing for the current connection. A rejected signature shows “This board isn't paired with this Mac”. Plug in the paired board or open **Advanced → Pair this board** for the development-toolchain steps. Replacing a pairing rotates this Mac's key before the build. A timeout alone does not establish a mismatch.
 
 **Unsupported window** means the helper refused to type. Use Identify to test a finger without typing. For an unlock test, focus the unlock field in the locked Apple Passwords app or a supported secure login prompt. The gate checks secure input and the foreground process, not the specific field. If you see an invalid status response, check the current helper in General and refresh. Do not rotate a key to resolve a focus or transport error.

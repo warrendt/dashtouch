@@ -37,6 +37,7 @@ struct StatusSnapshot: Decodable, Sendable, Equatable {
     var originPort: Int?
     var device = DeviceDetails()
     var pairingIssue: String?
+    var preferredBoard = false
     var unpaired: Bool { connected && !portProblem && (pairingIssue == "mismatch" || denial == "unpaired") }
     // The helper's health row is based on file existence, not registration.
     var loginPlistPresent: Bool?
@@ -72,12 +73,14 @@ extension StatusSnapshot {
         case denial = "match_denial"
         case boardSerial = "board_serial"
         case pairingIssue = "pairing_issue", failures = "hmac_failures"
+        case preferredBoard = "preferred_board"
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
         connected = try fields.decode(Bool.self, forKey: .connected)
         portProblem = try fields.decodeIfPresent(String.self, forKey: .portProblem)?.isEmpty == false
+        preferredBoard = try fields.decodeIfPresent(Bool.self, forKey: .preferredBoard) ?? false
         let raw = try fields.decode(String.self, forKey: .sensor)
         sensor = ["ok", "fail"].contains(raw) ? raw : "unknown"
         paused = try fields.decode(Bool.self, forKey: .paused)
@@ -127,7 +130,7 @@ struct StatusClient: Sendable {
     static func decode(_ data: Data) throws -> StatusSnapshot {
         var status = try JSONDecoder().decode(StatusSnapshot.self, from: data)
         let conflicts = try conflictingKeys(data)
-        if !conflicts.isDisjoint(with: ["pairing_issue", "hmac_failures", "match_denial"]) {
+        if !conflicts.isDisjoint(with: ["pairing_issue", "hmac_failures", "match_denial", "preferred_board"]) {
             throw HelperResponseError.invalidStatus
         }
         if !conflicts.isDisjoint(with: ["settings", "diagnostics", "health", "fw", "last_update_check"]) {

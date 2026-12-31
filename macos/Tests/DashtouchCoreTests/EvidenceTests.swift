@@ -228,7 +228,7 @@ final class EvidenceTests: XCTestCase {
 
     @MainActor func testPasswordAppearances() async throws {
         let store = StatusStore(fetch: { throw CancellationError() })
-        let version = AppVersion(version: "0.1.2", build: "4")
+        let version = AppVersion(version: "0.1.2", build: "5")
         let pane = SettingsPane.password
         func capture(_ model: PasswordModel, _ state: String) throws {
             let form = SettingsContent(pane: pane, store: store, version: version, password: model,
@@ -292,7 +292,7 @@ final class EvidenceTests: XCTestCase {
         store.refresh()
         await store.request?.value
         for pane in SettingsPane.allCases where pane != .password && pane != .fingers {
-            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.2", build: "4"),
+            let view = SettingsContent(pane: pane, store: store, version: .init(version: "0.1.2", build: "5"),
                                        password: PasswordFixture.model(), fingers: FingerHarness.inert(store))
             try Offscreen.capture(view, name: "settings-\(pane.rawValue.lowercased())",
                                   width: UI.settingsWidth, height: pane.height)
@@ -301,12 +301,15 @@ final class EvidenceTests: XCTestCase {
 
     @MainActor func testStatusCardAppearances() async throws {
         let normal = FingerHarness.status([1, 2, 5])
+        var preferred = normal
+        preferred.preferredBoard = true
         let cases: [(String, CardReading)] = [
             ("checking", .checking),
             ("fresh", Fixtures.card(normal)),
             ("refreshing", Fixtures.card(normal, refreshing: true)),
             ("disconnected", Fixtures.card(Fixtures.snapshot(connected: false))),
             ("ambiguous", Fixtures.card(Fixtures.snapshot(connected: false, ambiguous: true))),
+            ("preferred-board", Fixtures.card(preferred)),
             ("unknown", Fixtures.card(Fixtures.snapshot(sensor: "unknown", health: nil))),
             ("fault", Fixtures.card(Fixtures.snapshot(sensor: "fail", health: "bad"))),
             ("reboot", Fixtures.card(Fixtures.snapshot(reboot: true))),

@@ -27,6 +27,12 @@ struct SupportView: View {
             .onChange(of: port) { report = nil; result = nil }
             .onChange(of: snapshot?.device.last_update_check) { report = nil }
             .onChange(of: snapshot?.identity) { result = nil }
+            if let snapshot, snapshot.usedBoardPreference {
+                Label("Multiple boards detected. Using the previously paired board.", systemImage: "cable.connector")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let snapshot, snapshot.portProblem {
+                SectionFooter(snapshot.detail)
+            }
             if let snapshot, snapshot.unpaired {
                 Label(PairingAdvice.message, systemImage: "exclamationmark.triangle")
                     .fixedSize(horizontal: false, vertical: true)

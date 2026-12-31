@@ -32,7 +32,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
         case .yellow:
             "If yellow isn’t your idle colour, the board may have recognised a finger without getting a usable reply. In General, check that the helper is running. Review Password and Pairing in Checkup. The warning clears after a successful touch."
         case .disconnected:
-            "Connect just the intended board. Reseat both ends of the USB cable. Try a data cable and a different port directly on your Mac, without a hub. A charge-only cable can power the ring without connecting the board."
+            "If several ESP32-S3 boards are connected, leave only the paired board connected and use Fingers → Identify with an enrolled finger. After a verified match, the helper can remember that board when you reconnect the others.\n\nIf no board appears, reseat both ends and try a data cable directly on your Mac. A charge-only cable can power the ring without connecting the board."
         case .sensor:
             "Check the idle colour in Device first. If the sensor isn’t answering, unplug the board and check all six wires, especially the white touch power wire. Verify the data wire orientation. After changing pin orientation, disconnect power and reconnect before rechecking."
         case .rotate:

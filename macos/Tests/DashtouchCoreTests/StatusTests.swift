@@ -12,6 +12,26 @@ private actor Links {
 
 @MainActor
 final class StatusTests: XCTestCase {
+    func testUSBPreferenceIsRoutingInformationNotPairingProof() throws {
+        func decode(_ fields: String) throws -> StatusSnapshot {
+            try StatusClient.decode(Data((basic.dropLast() + "," + fields + "}").utf8))
+        }
+        let preferred = try decode(#""preferred_board":true,"gate":true,"health":[{"id":"sensor","ok":true,"state":"ok"}]"#)
+        XCTAssertTrue(preferred.usedBoardPreference)
+        XCTAssertTrue(preferred.detail.contains("previously paired"))
+        XCTAssertEqual(preferred.deviceReading.value, "Previously paired board")
+        XCTAssertEqual(preferred.identity, .failure(.missing))
+        let conflict = try decode(#""preferred_board":true,"port_problem":"multiple""#)
+        XCTAssertFalse(conflict.usedBoardPreference)
+        XCTAssertEqual(conflict.identity, .failure(.ambiguous))
+        XCTAssertTrue(conflict.detail.contains("Identify"))
+        let mismatch = try decode(#""preferred_board":true,"pairing_issue":"mismatch""#)
+        XCTAssertFalse(mismatch.usedBoardPreference)
+        XCTAssertEqual(mismatch.detail, PairingAdvice.message)
+        XCTAssertFalse(try StatusClient.decode(Data(basic.utf8)).usedBoardPreference)
+        XCTAssertThrowsError(try decode(#""preferred_board":true,"preferred_board":false"#))
+    }
+
     func testIdentityUsesEffectiveSerialAndIndependentBodylessRead() async throws {
         let links = Links()
         let board = try XCTUnwrap(BoardAccount("Mixed-board_07.A"))

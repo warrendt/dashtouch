@@ -10,6 +10,8 @@ enum PairingAdvice {
 }
 
 extension StatusSnapshot {
+    var usedBoardPreference: Bool { preferredBoard && connected && !portProblem && !unpaired }
+
     var enrolledReading: Reading {
         guard connected, !portProblem, let fingers else {
             return Reading(name: "Enrolled", value: "Unknown", condition: .neutral)
@@ -19,6 +21,7 @@ extension StatusSnapshot {
 
     var deviceReading: Reading {
         if portProblem { return Reading(name: "Device", value: "Multiple boards", condition: .warning) }
+        if usedBoardPreference { return Reading(name: "Device", value: "Previously paired board", condition: .good) }
         return Reading(name: "Device", value: connected ? "Connected" : "Not connected",
                        condition: connected ? .good : .warning)
     }
@@ -58,7 +61,7 @@ extension StatusSnapshot {
     }
 
     var detail: String {
-        if portProblem { return "Connect just one board, then refresh." }
+        if portProblem { return "Multiple ESP32-S3 boards. Connect just the paired one and use Identify once." }
         if !connected { return "Connect the board, then refresh." }
         if unpaired { return PairingAdvice.message }
         if paused { return "Matching is paused while you edit a name." }
@@ -70,6 +73,7 @@ extension StatusSnapshot {
         if sensorReading.condition == .problem { return "Check the sensor wiring, then refresh." }
         if sensorReading.condition != .good { return "Waiting for a sensor reading." }
         if !gate { return "The board hasn’t confirmed chunk checks." }
+        if usedBoardPreference { return "Multiple boards detected. Using the previously paired board." }
         return "The helper is running on this Mac."
     }
 }

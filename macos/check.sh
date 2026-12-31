@@ -70,7 +70,7 @@ bundle() {
     metadata CFBundleIconFile AppIcon.icns
     metadata CFBundleIdentifier com.dashtouch.menubar
     metadata CFBundleShortVersionString 0.1.2
-    metadata CFBundleVersion 4
+    metadata CFBundleVersion 5
     metadata LSMinimumSystemVersion 15.0
     metadata LSUIElement true bool
 
@@ -108,7 +108,7 @@ bundle() {
     (
         cd "$DASHTOUCH_EVIDENCE"
         set --
-        for state in checking fresh refreshing disconnected ambiguous unknown fault reboot paused denied legacy unavailable stale unpaired unsupported-focus invalid-response; do
+        for state in checking fresh refreshing disconnected ambiguous preferred-board unknown fault reboot paused denied legacy unavailable stale unpaired unsupported-focus invalid-response; do
             set -- "$@" "status-$state-light.png" "status-$state-dark.png"
         done
         for pane in general device advanced about; do
