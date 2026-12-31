@@ -1081,7 +1081,7 @@ def test_run_forever_prints_bare_url_when_not_a_tty(monkeypatch, capsys):
     d = make_daemon()
     monkeypatch.setattr(daemon.webui, "start",
                         lambda self: "http://127.0.0.1:3274/?token=SECRETTOKEN")
-    monkeypatch.setattr(daemon.serial_link, "find_port", lambda: "/dev/fake")
+    monkeypatch.setattr(d, "_find_port", lambda: "/dev/fake")
     monkeypatch.setattr(daemon.serial_link, "open_port", lambda port: mock.Mock())
     monkeypatch.setattr(daemon.sys.stdout, "isatty", lambda: False)
 
@@ -1101,7 +1101,7 @@ def test_run_forever_prints_full_url_when_a_tty(monkeypatch, capsys):
     d = make_daemon()
     monkeypatch.setattr(daemon.webui, "start",
                         lambda self: "http://127.0.0.1:3274/?token=SECRETTOKEN")
-    monkeypatch.setattr(daemon.serial_link, "find_port", lambda: "/dev/fake")
+    monkeypatch.setattr(d, "_find_port", lambda: "/dev/fake")
     monkeypatch.setattr(daemon.serial_link, "open_port", lambda port: mock.Mock())
     monkeypatch.setattr(daemon.sys.stdout, "isatty", lambda: True)
 
@@ -1122,7 +1122,7 @@ def test_run_forever_survives_exception_in_handle_line(monkeypatch):
     # and the loop must keep reading.
     d = make_daemon()
     monkeypatch.setattr(daemon.webui, "start", lambda self: "http://127.0.0.1:3274/?token=T")
-    monkeypatch.setattr(daemon.serial_link, "find_port", lambda: "/dev/fake")
+    monkeypatch.setattr(d, "_find_port", lambda: "/dev/fake")
     monkeypatch.setattr(daemon.serial_link, "open_port", lambda port: mock.Mock())
 
     lines = iter(["BOGUS", None])
@@ -1154,7 +1154,7 @@ def test_run_forever_stops_reading_when_ser_dropped_mid_loop(monkeypatch):
     monkeypatch.setattr(daemon.webui, "start", lambda self: "http://127.0.0.1:3274/?token=T")
 
     ports = iter(["/dev/fake", None])
-    monkeypatch.setattr(daemon.serial_link, "find_port",
+    monkeypatch.setattr(d, "_find_port",
                         lambda: next(ports, "STOP"))
     monkeypatch.setattr(daemon.serial_link, "open_port", lambda port: mock.Mock())
 
@@ -1210,7 +1210,7 @@ def test_run_forever_waits_out_several_boards_instead_of_crashing(monkeypatch, c
             raise r
         return r
 
-    monkeypatch.setattr(daemon.serial_link, "find_port", find_port)
+    monkeypatch.setattr(d, "_find_port", find_port)
     monkeypatch.setattr(daemon.time, "sleep", lambda s: None)
     opened = []
     monkeypatch.setattr(daemon.serial_link, "open_port",

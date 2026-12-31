@@ -31,7 +31,8 @@ def find_port(explicit=None):
         return explicit
     candidates = [
         p.device for p in list_ports.comports()
-        if p.device.startswith("/dev/cu.usbmodem")
+        if p.device.startswith("/dev/cu.usbmodem") and (p.vid, p.pid) == (0x303A, 0x1001)
+        and (p.product or '').casefold() != 'usb jtag/serial debug unit'
     ]
     if not candidates:
         raise SystemExit("No /dev/cu.usbmodem* device found. Is the board plugged in?")

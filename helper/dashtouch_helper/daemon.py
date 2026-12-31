@@ -38,6 +38,9 @@ class Daemon:
     def __init__(self, serial_number: str, port: str | None = None):
         self.serial_number = serial_number
         self.port = port
+        self._preference = serial_link.BoardPreference(serial_number)
+        self._usb_serial = None
+        self._next_discovery = 0.0
         self.pairing_key = None
         self._password = None
         self._creds_loaded_at = 0.0
@@ -95,7 +98,7 @@ class Daemon:
                       "paused": False,
                       # Why the board can't be picked out, while that's the
                       # case (currently: several usbmodem ports at once).
-                      "port_problem": None}
+                      "port_problem": None, "preferred_board": False}
 
     # -- connection lifecycle -----------------------------------------------
     def _on_connect(self) -> None:
@@ -310,7 +313,14 @@ class Daemon:
                     self.state["hmac_failures"] += 1
                     self.log_event("helper", "Pairing check failed")
                     self._refuse_locked('unpaired', session)
+                    self.state['preferred_board'] = False
+                if self._usb_serial:
+                    self._preference.remember(self._usb_serial, key, False)
             return
+        # The USB serial is a routing hint only after a verified EV, even
+        # when typing is subsequently denied or this is an Identify scan.
+        if self._usb_serial and self.pairing_key == key:
+            self._preference.remember(self._usb_serial, key, True)
         with self._write_lock:
             self._last_counter = ev.counter
             self._pairing_confirmed = self.pairing_key == key
@@ -678,7 +688,8 @@ class Daemon:
         self._reset_identify_locked()
         self._pending = None
         self._ser = None
-        self.state.update(connected=False, gate=False, last_match=None)
+        self.state.update(connected=False, gate=False, last_match=None, preferred_board=False)
+        self._usb_serial = None
 
     def _write_locked(self, line):
         if self._ser is None:
@@ -718,6 +729,43 @@ class Daemon:
             self._write_epoch += 1
             return True
 
+    def _find_port(self):
+        self._usb_serial = None
+        self.state['preferred_board'] = False
+        ports = serial_link.runtime_ports()
+        preferred = self._preference.preferred(ports, self.pairing_key)
+        choice = serial_link.select_port(ports, preferred)
+        if not choice:
+            return None
+        self._usb_serial = choice.serial_number
+        self.state['preferred_board'] = len(ports) > 1
+        return choice.device
+
+    def _reselect_if_idle(self, current):
+        # A second board can arrive while a spare is already connected. Do
+        # not change endpoints during a touch, a command, or a naming lease.
+        if self.port or self._clock() < self._next_discovery:
+            return False
+        self._next_discovery = self._clock() + 2
+        epoch = self._write_epoch
+        ports = serial_link.runtime_ports()
+        preferred = self._preference.preferred(ports, self.pairing_key)
+        try:
+            selected = serial_link.select_port(ports, preferred)
+        except serial_link.AmbiguousPortError:
+            selected = None
+        with self._write_lock:
+            if (epoch != self._write_epoch or self._touch_inflight or self._pending or self._paused()
+                    or self.state['identify'] or self.pending_label or self._diagnostic_lock.locked()
+                    or self._clock() < self._legacy_typing_until
+                    or self.state['enroll_stage'].startswith(('ENROLL_WAIT', 'ENROLL_REMOVE'))):
+                return False
+            if selected and selected.device == current and selected.serial_number == self._usb_serial:
+                self.state['preferred_board'] = len(ports) > 1
+                return False
+            self._disconnect_locked()
+            return True
+
     def run_forever(self) -> None:
         url = webui.start(self)
         if sys.stdout.isatty():
@@ -731,7 +779,7 @@ class Daemon:
             print(f"(the full link, with your session token, is in {webui.URL_PATH})")
         while True:
             try:
-                port = self.port or serial_link.find_port()
+                port = self.port or self._find_port()
                 if self.port and not pathlib.Path(self.port).exists():
                     # Pinned to a port that isn't there (board unplugged).
                     # Wait quietly, like an absent board, rather than
@@ -743,7 +791,7 @@ class Daemon:
                 # it out like any other absence, and say why once rather
                 # than every second.
                 if self.state["port_problem"] != str(e):
-                    msg = f"{e} — unplug the one that isn't Dashboard Touch"
+                    msg = f"{e} — connect only the paired board and use Identify once"
                     print(msg, file=sys.stderr)
                     self.log_event("helper", msg)
                 self.state["port_problem"] = str(e)
@@ -760,6 +808,7 @@ class Daemon:
                 print(f"helper listening on {port}", flush=True)
                 self.log_event("helper", f"helper listening on {port}")
                 self._on_connect()
+                self._next_discovery = self._clock() + 2
                 while True:
                     ser = self._ser
                     if ser is None:
@@ -770,6 +819,9 @@ class Daemon:
                         break
                     line = serial_link.read_line(ser)
                     self._expire()
+                    if line is None and self._reselect_if_idle(port):
+                        ser.close()
+                        break
                     if line is not None:
                         try:
                             self.handle_line(line)
